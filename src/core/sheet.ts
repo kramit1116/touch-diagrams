@@ -16,6 +16,8 @@ export interface Line {
   dashed?: boolean;
   /** A right-angle mark is a symbol, and may be shorter than a line. */
   mark?: boolean;
+  /** The id of the line this is the end of: drawn apart, spoken of as one. */
+  partOf?: string;
 }
 
 export interface Label {
