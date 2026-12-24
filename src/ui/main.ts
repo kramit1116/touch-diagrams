@@ -4,12 +4,16 @@ import './style.css';
 import Module from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { asUnicode, toBraille } from '../core/braille';
+import { brf, threemf } from '../core/files';
 import { felt, heights, type Field } from '../core/heights';
+import { conePaper, swellPaper } from '../core/paper';
+import { pdf } from '../core/pdf';
 import { layout, type LaidOut } from '../core/layout';
 import { RULES, type Point, type Sheet } from '../core/sheet';
 import { solid, stl } from '../core/solid';
 import { asPrinted, triangle } from '../core/templates';
 import { describe, messages, things, under, type Lang } from '../core/words';
+import { printed as print } from './print';
 import { noiseVoice } from './sound';
 import { say, type Key } from './strings';
 
@@ -156,20 +160,33 @@ function startSound() {
   voice = noiseVoice(audio);
 }
 
-async function download() {
-  const status = $('#status');
+function save(name: string, type: string, data: Uint8Array | string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data as BlobPart], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+}
+
+async function make(what: string) {
+  const status = $(`#status-${what}`);
   status.textContent = t('making');
   try {
-    const wasm = await Module({ locateFile: () => wasmUrl });
-    wasm.setup();
-    const bytes = stl(solid(wasm, ours.sheet));
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'model/stl' }));
-    a.download = 'triangle.stl';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+    const sheet = ours.sheet;
+    if (what === 'cone' || what === 'swell') {
+      await document.fonts.load('20px "Anek Devanagari"', 'क a');
+      save(`triangle-${what}.pdf`, 'application/pdf', await pdf((what === 'cone' ? conePaper : swellPaper)(sheet, lang, print)));
+    } else if (what === 'brf') save('triangle.brf', 'text/plain', brf(sheet, lang));
+    else {
+      const wasm = await Module({ locateFile: () => wasmUrl });
+      wasm.setup();
+      if (what === 'stl') save('triangle.stl', 'model/stl', stl(solid(wasm, sheet)));
+      else if (what === '3mf') save('triangle.3mf', 'model/3mf', threemf(solid(wasm, sheet)));
+      else save('triangle-on-paper.stl', 'model/stl', stl(solid(wasm, sheet, false)));
+    }
     status.textContent = t('made');
-  } catch {
+  } catch (e) {
+    console.warn(e);
     status.textContent = t('failed');
   }
 }
@@ -191,7 +208,7 @@ function render() {
   <section aria-labelledby="h-changed"><h2 id="h-changed">${t('changed')}</h2><ul id="messages"></ul></section>
   <section aria-labelledby="h-list"><h2 id="h-list">${t('list')}</h2><ol id="list"></ol>
     <fieldset><legend>${t('corners')}</legend><div class="corners">${corners.map((p, i) => [0, 1].map((k) => `${k === 0 ? `<span>${t('corner')} ${i + 1}</span>` : ''}<input type="number" inputmode="numeric" min="8" max="${k ? RULES.sheet.h - 8 : RULES.sheet.w - 8}" value="${p[k]}" data-corner="${i}" data-axis="${k}" aria-label="${t('corner')} ${i + 1}, ${t(k ? 'down' : 'across')}">`).join('')).join('')}</div></fieldset></section>
-  <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2><p>${t('stlHelp')}</p><button type="button" id="stl">${t('stl')}</button><p id="status" class="say" role="status"></p></section>
+  <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2>${([['cone', 'coneName', 'coneHelp', ['cone']], ['swell', 'swellName', 'swellHelp', ['swell']], ['stl', 'printerName', 'stlHelp', ['stl', '3mf', 'paper']]] as const).map(([id, name, help, buttons]) => `<h3>${t(name)}</h3><p>${t(help)}</p><div class="row">${buttons.map((b) => `<button type="button" data-make="${b}">${t(b)}</button>`).join('')}</div>${buttons.map((b) => `<p id="status-${b}" class="say" role="status" data-for="${id}"></p>`).join('')}`).join('')}<h3>${t('brfName')}</h3><p>${t('brfHelp')}</p><button type="button" data-make="brf">${t('brf')}</button><p id="status-brf" class="say" role="status"></p></section>
 </div>`;
   canvas = $<HTMLCanvasElement>('#c');
   ctx = canvas.getContext('2d')!;
@@ -211,7 +228,7 @@ function render() {
   $('#book').onclick = () => { printed = true; touch = true; pressed(); };
   $<HTMLInputElement>('#sound').checked = sounds;
   $<HTMLInputElement>('#sound').onchange = (e) => { sounds = (e.target as HTMLInputElement).checked; if (sounds) startSound(); };
-  $('#stl').onclick = () => void download();
+  app.querySelectorAll<HTMLButtonElement>('[data-make]').forEach((b) => { b.id = `make-${b.dataset.make}`; b.onclick = () => void make(b.dataset.make!); });
   app.querySelectorAll<HTMLInputElement>('[data-label]').forEach((input) => { input.oninput = () => { typed[input.dataset.label!] = input.value; update(); }; });
   app.querySelectorAll<HTMLInputElement>('[data-corner]').forEach((input) => {
     input.onchange = () => {

@@ -1,0 +1,14 @@
+{
+ "slicer": "prusa-slicer, 0.2 mm layers, 0.4 mm nozzle; nothing has been printed",
+ "files": {
+  "triangle-on-paper.stl": {
+   "time": "2m 42s",
+   "grams": 0.49,
+   "warning": "low bed adhesion, as expected for lines without a plate; offered as something to try"
+  },
+  "triangle.stl": {
+   "time": "54m 14s",
+   "grams": 24.54
+  }
+ }
+}

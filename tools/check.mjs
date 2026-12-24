@@ -69,11 +69,23 @@ try {
     out.description = list;
     expect(list.length === 4 && list[0].includes('आधार') && list[0].includes('11 सेमी'), `the list: ${list}`);
     expect((await page.locator('#where-base').textContent()).includes('पन्ने पर'), 'does not say where the word went');
-    expect(await tabTo('stl'), 'cannot reach the file button');
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.keyboard.press('Enter')]);
-    const bytes = readFileSync(await download.path());
-    out.stl_triangles = bytes.readUInt32LE(80);
-    expect(bytes.length === 84 + out.stl_triangles * 50 && out.stl_triangles > 1000, 'the STL is not whole');
+    mkdirSync('out', { recursive: true });
+    out.files = {};
+    for (const what of ['cone', 'swell', 'stl', '3mf', 'paper', 'brf']) {
+      expect(await tabTo(`make-${what}`), `cannot reach ${what}`);
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.keyboard.press('Enter')]);
+      const file = `out/${download.suggestedFilename()}`;
+      await download.saveAs(file);
+      const bytes = readFileSync(file);
+      out.files[download.suggestedFilename()] = bytes.length;
+      if (what === 'stl') { const n = bytes.readUInt32LE(80); out.stl_triangles = n; expect(bytes.length === 84 + n * 50 && n > 1000, 'the STL is not whole'); }
+    }
+    // The paper pages as pixels: ten to the millimetre, so that lengths can be read off.
+    try {
+      for (const [file, name] of [['out/triangle-cone.pdf', 'cone'], ['out/triangle-swell.pdf', 'swell']]) execSync(`pdftoppm -r 254 -png ${file} shots/pdf-${name}`);
+      out.ruler_mm = JSON.parse(execSync('python3 tools/ruler.py shots/pdf-swell-1.png').toString());
+      expect(Math.abs(out.ruler_mm - 100) < 1, `the ruler is ${out.ruler_mm} mm`);
+    } catch (e) { problems.push(`pdf: ${e.message}`); }
     // Walking the sheet.
     await page.focus('#c');
     await page.keyboard.press('n');

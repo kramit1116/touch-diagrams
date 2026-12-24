@@ -11,7 +11,16 @@
   "ऊँचाई, टूटी रेखा: ऊपर बीच में से नीचे बीच में तक, 6.2 सेमी।",
   "समकोण का निशान, नीचे बीच में।"
  ],
+ "files": {
+  "triangle-cone.pdf": 30753,
+  "triangle-swell.pdf": 17828,
+  "triangle.stl": 396384,
+  "triangle.3mf": 610376,
+  "triangle-on-paper.stl": 387884,
+  "triangle.brf": 502
+ },
  "stl_triangles": 7926,
+ "ruler_mm": 100.4,
  "walking_heard": [
   "ब्रेल में लिखा है: क",
   "दो भुजाएँ, ऊँचाई, टूटी रेखा",
