@@ -18,6 +18,8 @@ export interface Line {
   mark?: boolean;
   /** The id of the line this is the end of: drawn apart, spoken of as one. */
   partOf?: string;
+  /** Only the test sheet says its own millimetres. */
+  size?: { w: number; h: number };
 }
 
 export interface Label {
@@ -74,7 +76,7 @@ function broken(a: Point, b: Point, w: number, others: Piece[]): [Point, Point][
 
 /** Every line as straight raised pieces. */
 export function pieces(lines: Line[]): Piece[] {
-  const make = (l: Line, [a, b]: [Point, Point]): Piece => ({ a, b, ...RULES[l.weight], id: l.id });
+  const make = (l: Line, [a, b]: [Point, Point]): Piece => ({ a, b, ...(l.size ?? RULES[l.weight]), id: l.id });
   const segments = (l: Line) => l.pts.slice(1).map((p, i): [Point, Point] => [l.pts[i], p]);
   const whole = lines.filter((l) => !l.dashed).flatMap((l) => segments(l).map((s) => make(l, s)));
   return [...whole, ...lines.filter((l) => l.dashed).flatMap((l) => segments(l).flatMap(([a, b]) => broken(a, b, RULES[l.weight].w, whole).map((s) => make(l, s))))];
@@ -98,5 +100,34 @@ export function narrowAngles(sheet: Sheet): Narrow[] {
     if (degrees > 180) degrees = 360 - degrees;
     if (degrees < RULES.narrowAngle && !out.some((n) => dist(n.at, a.from) < 0.5)) out.push({ first: a.id, second: b.id, at: a.from, degrees: Math.round(degrees) });
   }
+  return out;
+}
+
+function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return 0;
+  return Math.min(pointSegment(a, c, d), pointSegment(b, c, d), pointSegment(c, a, b), pointSegment(d, a, b));
+}
+
+export interface Close { first: string; second: string; at: Point; mm: number }
+
+/**
+ * Things that do not touch but stand less than a finger's gap apart, as somebody's own additions may. Lines that
+ * meet are one thing to the finger and are not counted.
+ */
+export function tooClose(lines: Line[]): Close[] {
+  const all = pieces(lines);
+  const island = all.map((_, i) => i);
+  const root = (i: number): number => (island[i] === i ? i : (island[i] = root(island[i])));
+  const gaps = all.map((p, i) => all.slice(i + 1).map((q) => segmentGap(p.a, p.b, q.a, q.b) - (p.w + q.w) / 2));
+  gaps.forEach((row, i) => row.forEach((g, k) => { if (g <= 0.05) island[root(i)] = root(i + 1 + k); }));
+  const out: Close[] = [], told = new Set<string>();
+  gaps.forEach((row, i) => row.forEach((g, k) => {
+    const j = i + 1 + k;
+    const pair = [root(i), root(j)].sort().join();
+    if (g >= RULES.gap - 0.05 || root(i) === root(j) || told.has(pair)) return;
+    told.add(pair);
+    out.push({ first: all[i].id, second: all[j].id, at: all[j].a, mm: Math.max(0, Math.round(g * 10) / 10) });
+  }));
   return out;
 }

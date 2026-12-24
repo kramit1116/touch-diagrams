@@ -1,6 +1,6 @@
 // The sheet said in words: for a screen reader, for walking it with the keys, and for what was changed.
 import type { LaidOut } from './layout';
-import { RULES, dist, narrowAngles, pieces, pointSegment, type Point, type Sheet } from './sheet';
+import { RULES, dist, narrowAngles, pieces, pointSegment, tooClose, type Point, type Sheet } from './sheet';
 
 export type Lang = 'hi' | 'en';
 
@@ -64,6 +64,8 @@ export function messages(sheet: LaidOut, lang: Lang): Message[] {
   }
   const name = (id: string) => sheet.lines.find((l) => l.id === id)!.name[lang];
   for (const a of narrowAngles(sheet)) out.push({ about: `line:${a.first}`, decide: true, text: t(`${name(a.first)} और ${name(a.second)} ${a.degrees}° पर मिलती हैं। उँगली को यह एक मोटी रेखा लगेगी। एक कोना खिसकाइए।`, `${name(a.first)} and ${name(a.second)} meet at ${a.degrees}°. A finger will feel one thick line. Move a corner.`) });
+  for (const c of tooClose(sheet.lines).slice(0, 3)) out.push({ about: `line:${c.second}`, decide: true, text: t(`${name(c.first)} और ${name(c.second)} के बीच सिर्फ़ ${c.mm} मिमी है। उँगली को ये एक लगेंगी। एक को दूर खिसकाइए, या छुआ दीजिए।`, `Only ${c.mm} mm between ${name(c.first)} and ${name(c.second)}. A finger will take them for one. Move one away, or let them touch.`) });
+  if (sheet.placed.length > RULES.maxLabels) out.push({ decide: true, text: t(`पन्ने पर ${RULES.maxLabels} से ज़्यादा नाम हैं। कम नाम जल्दी पढ़े जाते हैं।`, `There are more than ${RULES.maxLabels} names on the sheet. Fewer are read sooner.`) });
   for (const k of sheet.key.filter((k) => k.onSheet)) out.push({ about: `label:${k.id}`, text: t(`“${k.text}” के लिए जगह कम थी: पन्ने पर “${k.sign}” है, पूरा शब्द कुंजी में।`, `“${k.text}” did not fit: the sheet says “${k.sign}” and the key has the whole word.`) });
   if (sheet.lines.some((l) => l.dashed)) out.push({ about: `line:${sheet.lines.find((l) => l.dashed)!.id}`, text: t('टूटी रेखा के टुकड़ों के बीच इतनी जगह है कि उँगली उसे पूरी रेखा से अलग पहचाने।', 'The gaps in the dashed line are wide enough for a finger to tell it from a whole one.') });
   if (sheet.lines.some((l) => l.id === 'right-angle')) out.push({ about: 'line:right-angle', text: t(`समकोण का निशान ${RULES.markSide} मिमी का है, ताकि उँगली का सिरा उसमें जा सके।`, `The right-angle mark is ${RULES.markSide} mm, so that a fingertip fits in.`) });

@@ -170,3 +170,11 @@ First set, twelve, each made as a sheet and not as a picture: triangle with heig
 5. **Finishing.** Tracing, saving, offline, high contrast, "read it together", test sheet. Then "Done means" in RULES.md. Remove `prototype/`.
 
 If time is short, cut in this order: tracing a photo, 3MF, the leaning file, diagrams from the end of the list. Never the fingertip, the measuring, the cone sheet or the list for the blind teacher.
+
+## As built (2026-12-25)
+
+- **Drawing** is by typing: add a line, dashed line, circle or name; move or remove any part. Nothing is dragged with a mouse. There are no arrows, areas or points to add.
+- **Textures** are not used in the twelve diagrams; only the test sheet has them.
+- **Big diagrams** (cell, eye, water cycle) are one plain sheet each, not an overview and a detail.
+- **Not built:** tracing a photo, the leaning (upright-printed) file.
+- **Additions that stand too near** (under 3 mm and not touching) are said in words, with a way there.

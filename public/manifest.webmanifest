@@ -1,0 +1,2 @@
+{ "name": "छूकर देखो · touch-diagrams", "short_name": "छूकर देखो", "start_url": "./", "display": "standalone", "background_color": "#d6dbc6", "theme_color": "#d6dbc6",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

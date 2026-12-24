@@ -14,6 +14,8 @@ import { layout, type LaidOut } from '../core/layout';
 import { RULES, type Point, type Sheet } from '../core/sheet';
 import { solid, stl } from '../core/solid';
 import { asPrinted } from '../core/templates';
+import { testSheet } from '../core/testsheet';
+import { together } from '../core/together';
 import { describe, messages, things, under, type Lang } from '../core/words';
 import { printed as print } from './print';
 import { noiseVoice } from './sound';
@@ -56,7 +58,7 @@ function prepare(sheet: LaidOut): View {
   return { sheet, feel, look, dark, f };
 }
 
-let ours: View, book: View;
+let ours: View;
 const view = () => (printed ? book : ours);
 
 const app = document.querySelector<HTMLElement>('#app')!;
@@ -179,15 +181,19 @@ async function make(what: string) {
   const status = $(`#status-${what}`);
   status.textContent = t('making');
   try {
-    const sheet = ours.sheet;
-    if (what === 'cone' || what === 'swell') {
+    const sheet = what.startsWith('test') ? testSheet(lang) : ours.sheet;
+    if (what === 'test-swell') {
+      await document.fonts.load('20px "Anek Devanagari"', 'क a');
+      save('test-sheet-swell.pdf', 'application/pdf', await pdf(swellPaper(sheet, lang, print)));
+    } else if (what === 'cone' || what === 'swell') {
       await document.fonts.load('20px "Anek Devanagari"', 'क a');
       save(`${edits.diagram}-${what}.pdf`, 'application/pdf', await pdf((what === 'cone' ? conePaper : swellPaper)(sheet, lang, print)));
     } else if (what === 'brf') save(`${edits.diagram}.brf`, 'text/plain', brf(sheet, lang));
     else {
       const wasm = await Module({ locateFile: () => wasmUrl });
       wasm.setup();
-      if (what === 'stl') save(`${edits.diagram}.stl`, 'model/stl', stl(solid(wasm, sheet)));
+      if (what === 'test-stl') save('test-sheet.stl', 'model/stl', stl(solid(wasm, sheet)));
+      else if (what === 'stl') save(`${edits.diagram}.stl`, 'model/stl', stl(solid(wasm, sheet)));
       else if (what === '3mf') save(`${edits.diagram}.3mf`, 'model/3mf', threemf(solid(wasm, sheet)));
       else save(`${edits.diagram}-on-paper.stl`, 'model/stl', stl(solid(wasm, sheet, false)));
     }
@@ -220,6 +226,8 @@ function render() {
     <fieldset><legend>${t('add')}</legend><label for="add-kind">${t('kind')}</label><select id="add-kind">${(['line', 'dashed', 'circle', 'name'] as const).map((k) => `<option value="${k}">${kindName(k, lang)}</option>`).join('')}</select><p id="add-help">${t('addHelp')}</p><div class="pairs">${[['x1', 'across', 30], ['y1', 'down', 30], ['x2', 'across2', 70], ['y2', 'down2', 30]].map(([id, key, v]) => `<label for="add-${id}">${t(key as Key)}</label><input id="add-${id}" type="number" inputmode="numeric" value="${v}">`).join('')}</div><label for="add-text">${t('nameText')}</label><input id="add-text" maxlength="40"><div class="row"><button type="button" id="add">${t('addIt')}</button><button type="button" id="undo-all">${t('startAgain')}</button></div></fieldset>
     <div class="row"><button type="button" id="save-json">${t('saveSheet')}</button><label class="check">${t('openSheet')} <input type="file" id="open-json" accept=".json,application/json"></label></div><p id="open-status" class="say" role="status"></p></section>
   <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2>${([['cone', 'coneName', 'coneHelp', ['cone']], ['swell', 'swellName', 'swellHelp', ['swell']], ['stl', 'printerName', 'stlHelp', ['stl', '3mf', 'paper']]] as const).map(([id, name, help, buttons]) => `<h3>${t(name)}</h3><p>${t(help)}</p><div class="row">${buttons.map((b) => `<button type="button" data-make="${b}">${t(b)}</button>`).join('')}</div>${buttons.map((b) => `<p id="status-${b}" class="say" role="status" data-for="${id}"></p>`).join('')}`).join('')}<h3>${t('brfName')}</h3><p>${t('brfHelp')}</p><button type="button" data-make="brf">${t('brf')}</button><p id="status-brf" class="say" role="status"></p></section>
+  <section aria-labelledby="h-together"><h2 id="h-together">${t('togetherName')}</h2><ol>${together(lang).map((x) => `<li>${esc(x)}</li>`).join('')}</ol></section>
+  <section aria-labelledby="h-test"><h2 id="h-test">${t('testName')}</h2><p>${t('testHelp')}</p><div class="row"><button type="button" data-make="test-stl">${t('stl')}</button><button type="button" data-make="test-swell">${t('swell')}</button></div><p id="status-test-stl" class="say" role="status"></p><p id="status-test-swell" class="say" role="status"></p></section>
 </div>`;
   canvas = $<HTMLCanvasElement>('#c');
   ctx = canvas.getContext('2d')!;
@@ -310,6 +318,7 @@ function render() {
   pressed();
 }
 
-book = prepare(asPrinted());
+const book = prepare(asPrinted());
 render();
 requestAnimationFrame(frame);
+if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('sw.js');

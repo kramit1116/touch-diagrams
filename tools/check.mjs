@@ -133,6 +133,30 @@ try {
     await context.close();
   }
 
+  // With the internet gone, after one visit.
+  {
+    const { context, page } = await open(390, 844, 'hi');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await context.setOffline(true);
+    await page.reload();
+    out.offline = await page.locator('#list li').count() > 0;
+    await page.selectOption('#choose', 'eye');
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.locator('#make-stl').click()]);
+    out.offline_file = readFileSync(await download.path()).length;
+    expect(out.offline && out.offline_file > 1000, 'does not work offline');
+    await context.close();
+  }
+
+  // Twice the size of letters on a narrow phone.
+  {
+    const { context, page } = await open(390, 844, 'hi');
+    await page.addStyleTag({ content: 'html{font-size:200%}' });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide <= 390, `200% text scrolls sideways: ${wide}`);
+    await page.screenshot({ path: 'shots/large.png', fullPage: true });
+    await context.close();
+  }
+
   // The sound: rendered offline with the same voice the page uses, and measured.
   {
     const { context, page } = await open(800, 600, 'hi');
