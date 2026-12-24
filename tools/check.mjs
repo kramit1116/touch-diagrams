@@ -109,6 +109,30 @@ try {
     await context.close();
   }
 
+  // Every diagram, to be looked at, and editing one by keys.
+  {
+    const { context, page } = await open(1100, 800, 'hi');
+    const ids = await page.locator('#choose option').evaluateAll((o) => o.map((x) => x.value));
+    out.diagrams = ids.length;
+    for (const id of ids) {
+      await page.selectOption('#choose', id);
+      await page.locator('#c').screenshot({ path: `shots/diagram-${id}.png` });
+    }
+    await page.selectOption('#choose', 'circle');
+    const before = await page.locator('#list li').count();
+    await page.locator('#add').focus(); await page.keyboard.press('Enter');
+    expect(await page.locator('#list li').count() === before + 1, 'adding does nothing');
+    await page.locator('[data-open="new-1"]').focus(); await page.keyboard.press('Enter');
+    await page.locator('[data-remove="new-1"]').focus(); await page.keyboard.press('Enter');
+    expect(await page.locator('#list li').count() === before, 'removing does nothing');
+    await page.reload();
+    expect(await page.locator('#choose').inputValue() === 'circle', 'the sheet is not kept');
+    await page.addScriptTag({ content: axe });
+    const v = await page.evaluate(async () => (await window.axe.run()).violations.map((x) => `${x.id} ${x.nodes.length} ${x.nodes[0].target}`));
+    v.forEach((x) => problems.push(`axe circle: ${x}`));
+    await context.close();
+  }
+
   // The sound: rendered offline with the same voice the page uses, and measured.
   {
     const { context, page } = await open(800, 600, 'hi');

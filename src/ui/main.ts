@@ -8,10 +8,12 @@ import { brf, threemf } from '../core/files';
 import { felt, heights, type Field } from '../core/heights';
 import { conePaper, swellPaper } from '../core/paper';
 import { pdf } from '../core/pdf';
+import { DIAGRAMS } from '../core/diagrams';
+import { apply, fresh, kindName, readEdits, writeEdits, type Edits } from '../core/edits';
 import { layout, type LaidOut } from '../core/layout';
 import { RULES, type Point, type Sheet } from '../core/sheet';
 import { solid, stl } from '../core/solid';
-import { asPrinted, triangle } from '../core/templates';
+import { asPrinted } from '../core/templates';
 import { describe, messages, things, under, type Lang } from '../core/words';
 import { printed as print } from './print';
 import { noiseVoice } from './sound';
@@ -21,12 +23,12 @@ const RES = 0.25;
 let lang: Lang = (localStorage.getItem('lang') as Lang) === 'en' ? 'en' : 'hi';
 const t = (k: Key) => say(lang, k);
 
-// What the teacher has said. Everything else follows from it.
-const corners: Point[] = [[22, 82], [132, 82], [58, 20]];
-const typed: Record<string, string | undefined> = {};
-let touch = false, printed = false, sounds = false;
+// What the teacher has said. Everything else follows from it, and it is kept on this computer.
+let edits: Edits = (() => { try { return readEdits(localStorage.getItem('sheet') ?? ''); } catch { return fresh(); } })();
+let touch = false, printed = false, sounds = false, open = '';
 
-const sheetNow = (): Sheet => triangle({ A: corners[0], B: corners[1], C: corners[2], lang, top: typed.top, base: typed.base, height: typed.height });
+const sheetNow = (): Sheet => apply(edits, lang);
+const keep = () => localStorage.setItem('sheet', writeEdits(edits));
 
 interface View { sheet: LaidOut; feel: Float32Array; look: HTMLCanvasElement; dark: HTMLCanvasElement; f: Field }
 
@@ -57,7 +59,7 @@ function prepare(sheet: LaidOut): View {
 let ours: View, book: View;
 const view = () => (printed ? book : ours);
 
-const app = document.querySelector('#app')!;
+const app = document.querySelector<HTMLElement>('#app')!;
 let canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D;
 const trail = document.createElement('canvas');
 const tc = trail.getContext('2d')!;
@@ -130,6 +132,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /** The parts that change with every letter typed; the fields themselves are left alone. */
 function update() {
+  keep();
   ours = prepare(layout(sheetNow()));
   const s = ours.sheet;
   if (canvas.width !== ours.f.W || canvas.height !== ours.f.H) { canvas.width = trail.width = ours.f.W; canvas.height = trail.height = ours.f.H; }
@@ -139,7 +142,11 @@ function update() {
     $(`#dots-${label.id}`).textContent = asUnicode(cells);
     $(`#where-${label.id}`).textContent = !cells.length ? '' : `${cells.length} ${t('cells')} · ${key ? (key.onSheet ? `${t('inKey')} “${placed?.sign}”` : t('noRoom')) : t('onSheet')}`;
   }
-  $('#list').innerHTML = describe(s, lang).map((d) => `<li>${esc(d.text)}</li>`).join('');
+  $('#list').innerHTML = describe(s, lang).map((d, i) => {
+    const added = edits.added.some((a) => a.id === d.id), tri = edits.diagram === 'triangle' && !added;
+    return `<li><span id="d${i}">${esc(d.text)}</span>${tri ? '' : ` <button type="button" data-open="${d.id}" aria-expanded="${open === d.id}" aria-describedby="d${i}">${t('change')}</button>`}${open === d.id && !tri
+      ? `<div class="row"><button type="button" data-move="${d.id}:-4:0">${t('left')}</button><button type="button" data-move="${d.id}:4:0">${t('right')}</button><button type="button" data-move="${d.id}:0:-4">${t('up')}</button><button type="button" data-move="${d.id}:0:4">${t('downWards')}</button><button type="button" data-remove="${d.id}">${t('remove')}</button></div>` : ''}</li>`;
+  }).join('');
   $('#messages').innerHTML = messages(s, lang).map((m, i) => `<li class="${m.decide ? 'decide' : ''}"><span id="m${i}">${esc(m.text)}</span>${m.about ? ` <button type="button" data-about="${m.about}" aria-describedby="m${i}">${t('go')}</button>` : ''}</li>`).join('');
   draw();
 }
@@ -175,14 +182,14 @@ async function make(what: string) {
     const sheet = ours.sheet;
     if (what === 'cone' || what === 'swell') {
       await document.fonts.load('20px "Anek Devanagari"', 'क a');
-      save(`triangle-${what}.pdf`, 'application/pdf', await pdf((what === 'cone' ? conePaper : swellPaper)(sheet, lang, print)));
-    } else if (what === 'brf') save('triangle.brf', 'text/plain', brf(sheet, lang));
+      save(`${edits.diagram}-${what}.pdf`, 'application/pdf', await pdf((what === 'cone' ? conePaper : swellPaper)(sheet, lang, print)));
+    } else if (what === 'brf') save(`${edits.diagram}.brf`, 'text/plain', brf(sheet, lang));
     else {
       const wasm = await Module({ locateFile: () => wasmUrl });
       wasm.setup();
-      if (what === 'stl') save('triangle.stl', 'model/stl', stl(solid(wasm, sheet)));
-      else if (what === '3mf') save('triangle.3mf', 'model/3mf', threemf(solid(wasm, sheet)));
-      else save('triangle-on-paper.stl', 'model/stl', stl(solid(wasm, sheet, false)));
+      if (what === 'stl') save(`${edits.diagram}.stl`, 'model/stl', stl(solid(wasm, sheet)));
+      else if (what === '3mf') save(`${edits.diagram}.3mf`, 'model/3mf', threemf(solid(wasm, sheet)));
+      else save(`${edits.diagram}-on-paper.stl`, 'model/stl', stl(solid(wasm, sheet, false)));
     }
     status.textContent = t('made');
   } catch (e) {
@@ -194,20 +201,24 @@ async function make(what: string) {
 function render() {
   document.documentElement.lang = lang;
   const names = sheetNow().labels;
+  const corners = edits.corners, tri = edits.diagram === 'triangle';
   app.innerHTML = `
 <header><div class="row" style="justify-content:space-between;align-items:flex-start;margin:0"><h1>${t('title')}</h1><button type="button" id="lang" lang="${lang === 'hi' ? 'en' : 'hi'}">${t('other')}</button></div><p>${t('lead')}</p></header>
 <div class="stage">
   <canvas id="c" tabindex="0" role="application" aria-label="${t('canvas')}"></canvas>
   <p id="under" class="say" aria-live="polite"></p>
   <div class="row"><button type="button" id="eye">${t('eye')}</button><button type="button" id="finger">${t('finger')}</button><label class="check"><input type="checkbox" id="sound"> ${t('sound')}</label></div>
-  <div class="row"><button type="button" id="ours">${t('ours')}</button><button type="button" id="book">${t('book')}</button></div>
-  <p id="try" style="margin-top:10px">${t('tryIt')}</p>
+  <div class="row" ${tri ? '' : 'hidden'}><button type="button" id="ours">${t('ours')}</button><button type="button" id="book">${t('book')}</button></div>
+  <p id="try" style="margin-top:10px">${t(tri ? 'tryIt' : 'tryAny')}</p>
 </div>
 <div>
-  <section aria-labelledby="h-names"><h2 id="h-names">${t('names')}</h2>${names.map((l) => `<div class="field"><label for="label-${l.id}">${esc(l.name[lang])}</label><input id="label-${l.id}" data-label="${l.id}" value="${esc(l.text)}" maxlength="40" autocomplete="off"><p class="dots" id="dots-${l.id}" aria-hidden="true"></p><p class="where" id="where-${l.id}"></p></div>`).join('')}</section>
+  <section aria-labelledby="h-choose"><h2 id="h-choose">${t('choose')}</h2><select id="choose" aria-labelledby="h-choose">${DIAGRAMS.map((d) => `<option value="${d.id}" ${d.id === edits.diagram ? 'selected' : ''}>${esc(d.name[lang])}</option>`).join('')}</select></section>
+  <section aria-labelledby="h-names"><h2 id="h-names">${t('names')}</h2>${names.map((l) => `<div class="field"><label for="label-${l.id}">${esc(l.name[lang])}</label><input id="label-${l.id}" data-label="${l.id}" value="${esc(l.text)}" maxlength="40" autocomplete="off"><button type="button" data-remove="label:${l.id}">${t('removeName')}</button><p class="dots" id="dots-${l.id}" aria-hidden="true"></p><p class="where" id="where-${l.id}"></p></div>`).join('')}</section>
   <section aria-labelledby="h-changed"><h2 id="h-changed">${t('changed')}</h2><ul id="messages"></ul></section>
   <section aria-labelledby="h-list"><h2 id="h-list">${t('list')}</h2><ol id="list"></ol>
-    <fieldset><legend>${t('corners')}</legend><div class="corners">${corners.map((p, i) => [0, 1].map((k) => `${k === 0 ? `<span>${t('corner')} ${i + 1}</span>` : ''}<input type="number" inputmode="numeric" min="8" max="${k ? RULES.sheet.h - 8 : RULES.sheet.w - 8}" value="${p[k]}" data-corner="${i}" data-axis="${k}" aria-label="${t('corner')} ${i + 1}, ${t(k ? 'down' : 'across')}">`).join('')).join('')}</div></fieldset></section>
+    <fieldset ${tri ? '' : 'hidden'}><legend>${t('corners')}</legend><div class="corners">${corners.map((p, i) => [0, 1].map((k) => `${k === 0 ? `<span>${t('corner')} ${i + 1}</span>` : ''}<input type="number" inputmode="numeric" min="8" max="${k ? RULES.sheet.h - 8 : RULES.sheet.w - 8}" value="${p[k]}" data-corner="${i}" data-axis="${k}" aria-label="${t('corner')} ${i + 1}, ${t(k ? 'down' : 'across')}">`).join('')).join('')}</div></fieldset>
+    <fieldset><legend>${t('add')}</legend><label for="add-kind">${t('kind')}</label><select id="add-kind">${(['line', 'dashed', 'circle', 'name'] as const).map((k) => `<option value="${k}">${kindName(k, lang)}</option>`).join('')}</select><p id="add-help">${t('addHelp')}</p><div class="pairs">${[['x1', 'across', 30], ['y1', 'down', 30], ['x2', 'across2', 70], ['y2', 'down2', 30]].map(([id, key, v]) => `<label for="add-${id}">${t(key as Key)}</label><input id="add-${id}" type="number" inputmode="numeric" value="${v}">`).join('')}</div><label for="add-text">${t('nameText')}</label><input id="add-text" maxlength="40"><div class="row"><button type="button" id="add">${t('addIt')}</button><button type="button" id="undo-all">${t('startAgain')}</button></div></fieldset>
+    <div class="row"><button type="button" id="save-json">${t('saveSheet')}</button><label class="check">${t('openSheet')} <input type="file" id="open-json" accept=".json,application/json"></label></div><p id="open-status" class="say" role="status"></p></section>
   <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2>${([['cone', 'coneName', 'coneHelp', ['cone']], ['swell', 'swellName', 'swellHelp', ['swell']], ['stl', 'printerName', 'stlHelp', ['stl', '3mf', 'paper']]] as const).map(([id, name, help, buttons]) => `<h3>${t(name)}</h3><p>${t(help)}</p><div class="row">${buttons.map((b) => `<button type="button" data-make="${b}">${t(b)}</button>`).join('')}</div>${buttons.map((b) => `<p id="status-${b}" class="say" role="status" data-for="${id}"></p>`).join('')}`).join('')}<h3>${t('brfName')}</h3><p>${t('brfHelp')}</p><button type="button" data-make="brf">${t('brf')}</button><p id="status-brf" class="say" role="status"></p></section>
 </div>`;
   canvas = $<HTMLCanvasElement>('#c');
@@ -229,18 +240,54 @@ function render() {
   $<HTMLInputElement>('#sound').checked = sounds;
   $<HTMLInputElement>('#sound').onchange = (e) => { sounds = (e.target as HTMLInputElement).checked; if (sounds) startSound(); };
   app.querySelectorAll<HTMLButtonElement>('[data-make]').forEach((b) => { b.id = `make-${b.dataset.make}`; b.onclick = () => void make(b.dataset.make!); });
-  app.querySelectorAll<HTMLInputElement>('[data-label]').forEach((input) => { input.oninput = () => { typed[input.dataset.label!] = input.value; update(); }; });
+  app.querySelectorAll<HTMLInputElement>('[data-label]').forEach((input) => { input.oninput = () => { edits.words[input.dataset.label!] = input.value; update(); }; });
   app.querySelectorAll<HTMLInputElement>('[data-corner]').forEach((input) => {
     input.onchange = () => {
       const i = Number(input.dataset.corner), k = Number(input.dataset.axis), max = Number(input.max);
       const v = Math.max(8, Math.min(max, Math.round(Number(input.value) || 0)));
-      corners[i][k] = v;
+      edits.corners[i][k] = v;
       // The base stays level.
-      if (k === 1 && i < 2) corners[1 - i][1] = v;
-      app.querySelectorAll<HTMLInputElement>('[data-corner]').forEach((other) => { other.value = String(corners[Number(other.dataset.corner)][Number(other.dataset.axis)]); });
+      if (k === 1 && i < 2) edits.corners[1 - i][1] = v;
+      app.querySelectorAll<HTMLInputElement>('[data-corner]').forEach((other) => { other.value = String(edits.corners[Number(other.dataset.corner)][Number(other.dataset.axis)]); });
       update();
     };
   });
+  const redraw = (focus: string) => { render(); document.querySelector<HTMLElement>(focus)?.focus(); };
+  app.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.open) { open = open === d.open ? '' : d.open; update(); $(`[data-open="${d.open}"]`).focus(); }
+    else if (d.move) {
+      const [id, x, y] = d.move.split(':');
+      const added = edits.added.find((a) => a.id === id);
+      if (added) { added.at[0] += Number(x); added.at[1] += Number(y); if (added.kind !== 'circle') { added.at[2] += Number(x); added.at[3] += Number(y); } }
+      else edits.moved[id] = [(edits.moved[id]?.[0] ?? 0) + Number(x), (edits.moved[id]?.[1] ?? 0) + Number(y)];
+      update(); $(`[data-move="${d.move}"]`).focus();
+    } else if (d.remove) {
+      if (edits.added.some((a) => `label:${a.id}` === d.remove || a.id === d.remove)) edits.added = edits.added.filter((a) => `label:${a.id}` !== d.remove && a.id !== d.remove);
+      else edits.removed.push(d.remove);
+      keep(); redraw(d.remove.startsWith('label:') ? '#h-names + .field input, #add-kind' : '#add-kind');
+    }
+  };
+  $<HTMLSelectElement>('#choose').onchange = (e) => { edits = fresh((e.target as HTMLSelectElement).value); printed = false; open = ''; keep(); redraw('#choose'); };
+  $('#add').onclick = () => {
+    const kind = $<HTMLSelectElement>('#add-kind').value as Edits['added'][number]['kind'];
+    const at = ['x1', 'y1', 'x2', 'y2'].map((k) => Math.round(Number($<HTMLInputElement>(`#add-${k}`).value) || 0));
+    const text = $<HTMLInputElement>('#add-text').value;
+    let n = 1;
+    while (edits.added.some((a) => a.id === `new-${n}`)) n++;
+    edits.added.push({ id: `new-${n}`, kind, at, ...(kind === 'name' ? { text } : {}) });
+    keep(); redraw('#add');
+  };
+  $('#undo-all').onclick = () => { edits = fresh(edits.diagram); open = ''; keep(); redraw('#undo-all'); };
+  $('#save-json').onclick = () => save(`${edits.diagram}.json`, 'application/json', writeEdits(edits));
+  $<HTMLInputElement>('#open-json').onchange = async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try { edits = readEdits(file.size < 100_000 ? await file.text() : ''); keep(); redraw('#choose'); }
+    catch { $('#open-status').textContent = t('notASheet'); }
+  };
   $('#messages').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-about]'); if (b) goTo(b.dataset.about!); };
 
   canvas.onpointermove = canvas.onpointerdown = (e) => {
