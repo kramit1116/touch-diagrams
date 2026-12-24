@@ -1,0 +1,16 @@
+{
+  "note": "Millimetres. Sources and the lines still to be checked against the documents themselves are in docs/design.md, The rules of touch.",
+  "gap": 3,
+  "shortestLine": 13,
+  "markSide": 9,
+  "plate": 1.2,
+  "definite": { "w": 1.4, "h": 1.0 },
+  "quiet": { "w": 1.1, "h": 0.7 },
+  "dash": { "on": 7, "off": 4.4 },
+  "dot": { "r": 0.8, "h": 0.7 },
+  "braille": { "dotStep": 2.5, "cellStep": 6, "rowStep": 10 },
+  "margin": 5,
+  "sheet": { "w": 150, "h": 108, "maxW": 200, "maxH": 150 },
+  "narrowAngle": 25,
+  "maxLabels": 7
+}
