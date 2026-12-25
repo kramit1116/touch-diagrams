@@ -162,6 +162,24 @@ try {
     expect(await page.inputValue('#label-base') === 'आधार', 'start again does not');
     await page.click('#undo');
     expect(await page.inputValue('#label-base') === 'भुजा', 'undo does not bring it back');
+    // Undo gives back what was there, however the hand went on afterwards, and says so only when it did.
+    await page.locator('[data-remove="label:height"]').click();
+    await page.click('#undo');
+    expect(await page.locator('#label-height').count() === 1, 'undo does not bring a removed name back');
+    await page.fill('#label-top', 'apex');
+    await page.locator('#label-top').press('Tab');
+    await page.locator('#label-base').focus();
+    await page.click('#undo');
+    expect(await page.inputValue('#label-top') === 'शीर्ष', 'tabbing on through the names loses the step back');
+    expect(await page.isDisabled('#undo'), 'undo is offered when there is nothing to undo');
+    // A corner typed and not left does not travel into the next diagram.
+    await page.locator('[data-corner="2"]').first().fill('100');
+    const thrown = [];
+    page.on('pageerror', (e) => thrown.push(e.message));
+    await page.evaluate(() => { const c = document.querySelector('#choose'); c.value = 'circle'; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForTimeout(100);
+    await page.selectOption('#choose', 'triangle');
+    expect(thrown.length === 0, `a field being replaced still acted: ${thrown.join('; ')}`);
     await page.locator('#add').click();
     await page.waitForTimeout(100);
     out.said_after_adding = await page.locator('#status-line').textContent();

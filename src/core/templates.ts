@@ -18,7 +18,12 @@ export function triangle({ A = [22, 82] as Point, B = [132, 82] as Point, C = [5
   // The mark opens toward the triangle: toward the base, and toward the third corner.
   const side = outside ? -outside : right[0] - F[0] >= F[0] - left[0] ? 1 : -1;
   const up = top[1] < A[1] ? -1 : 1;
-  const onward: Line[] = outside ? [{ id: 'onward', name: { hi: 'आधार आगे बढ़ाया हुआ, टूटी रेखा', en: 'base carried on, dashed' }, pts: [outside < 0 ? left : right, F], weight: 'quiet', dashed: true }] : [];
+  // Under the right-angle mark it is drawn whole, so that the square has a floor.
+  const end = outside < 0 ? left : right, floor: Point = [F[0] + side * (q + 1.6), F[1]], long = Math.abs(F[0] - end[0]) > q + 1.6;
+  const carried = { hi: 'आधार आगे बढ़ाया हुआ, टूटी रेखा', en: 'base carried on, dashed' };
+  const onward: Line[] = !outside ? [] : long
+    ? [{ id: 'onward', name: carried, pts: [end, floor], weight: 'quiet', dashed: true }, { id: 'onward-floor', name: carried, pts: [floor, F], weight: 'quiet', mark: true, partOf: 'onward' }]
+    : [{ id: 'onward', name: { hi: 'आधार आगे बढ़ाया हुआ', en: 'base carried on' }, pts: [end, F], weight: 'quiet', mark: true }];
   return {
     w: RULES.sheet.w, h: RULES.sheet.h, lang,
     ...(flat || outside ? { asks: [...(flat ? ['flat' as const] : []), ...(outside ? ['outside' as const] : [])] } : {}),

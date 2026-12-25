@@ -13,7 +13,7 @@
   "समकोण का निशान, नीचे बीच में।"
  ],
  "files": {
-  "triangle-cone.pdf": 31759,
+  "triangle-cone.pdf": 31476,
   "triangle-swell.pdf": 18300,
   "triangle.stl": 396384,
   "triangle.3mf": 611103,
@@ -38,8 +38,8 @@
  "offline_file": 1070184,
  "said_after_adding": "जोड़ दिया। रेखा: ऊपर बाईं ओर से ऊपर बीच में तक, 4 सेमी। ",
  "slow_phone": {
-  "msPerLetter": 11,
-  "msForTheSheetAfterAPause": 190
+  "msPerLetter": 12,
+  "msForTheSheetAfterAPause": 212
  },
  "print_cut": [],
  "sound": {

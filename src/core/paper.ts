@@ -52,15 +52,16 @@ const strips = (sheet: LaidOut) => sheet.placed.map((p, i) => {
   return { n: ROMAN[i] ?? String(i + 1), word: p.sign ?? p.text, p, box: { x0: p.box.x0 - pad, y0: p.box.y0 - pad, x1: p.box.x1 + pad, y1: p.box.y1 + pad } };
 });
 
-/** A place for a line's number, clear of every line and strip box. */
-function numberAt(l: Line, sheet: LaidOut): Point | null {
+/** A place for a line's number, clear of every line, strip box and number already written. */
+function numberAt(l: Line, sheet: LaidOut, taken: Point[]): Point | null {
   const all = pieces(sheet.lines, RULES.cone), boxes = strips(sheet).map((s) => s.box);
-  for (const off of [3.5, 6]) for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) for (const side of [1, -1]) {
+  for (const off of [3.5, 6, 8.5]) for (const f of [0.5, 0.3, 0.7, 0.15, 0.85, 0.02, 0.98]) for (const side of [1, -1]) {
     const i = Math.min(l.pts.length - 2, Math.floor(f * (l.pts.length - 1))), a = l.pts[i], b = l.pts[i + 1];
     const t = l.pts.length > 2 ? 0.5 : f, len = dist(a, b) || 1;
     const c: Point = [a[0] + (b[0] - a[0]) * t + (side * off * (b[1] - a[1])) / len, a[1] + (b[1] - a[1]) * t - (side * off * (b[0] - a[0])) / len];
     const clear = c[0] > 2 && c[1] > 2 && c[0] < sheet.w - 2 && c[1] < sheet.h - 2 && all.every((p) => pointSegment(c, p.a, p.b) > 2.6)
-      && boxes.every((q) => c[0] < q.x0 - 1.5 || c[0] > q.x1 + 1.5 || c[1] < q.y0 - 1.5 || c[1] > q.y1 + 1.5);
+      && boxes.every((q) => c[0] < q.x0 - 1.5 || c[0] > q.x1 + 1.5 || c[1] < q.y0 - 1.5 || c[1] > q.y1 + 1.5)
+      && taken.every((o) => dist(c, o) >= 5);
     if (clear) return c;
   }
   return null;
@@ -78,10 +79,13 @@ export function conePaper(sheet: LaidOut, lang: Lang, print: Print): Mark[] {
   const ox = LEFT(sheet.w), oy = Math.max(y + 6, 55);
   edge(marks, 0, sheet, ox, oy, GREY, 0.3);
   const all = pieces(sheet.lines, RULES.cone);
-  order(sheet).forEach((l, i) => {
+  // A part of a line (the foot of the height, an arrow's head) is glued with it, under its one number.
+  const lines = order(sheet), whole = lines.filter((l) => !lines.some((o) => o.id === l.partOf));
+  const taken: Point[] = [];
+  lines.forEach((l) => {
     for (const s of all.filter((p) => p.id === l.id)) marks.push({ kind: 'line', page: 0, width: l.weight === 'definite' ? 0.8 : 0.4, colour: GREY, tag: l.id, pts: [[ox + s.a[0], oy + s.a[1]], [ox + s.b[0], oy + s.b[1]]] });
-    const at = numberAt(l, sheet);
-    if (at) write(0, String(i + 1), ox + at[0] - 1, oy + at[1] - 2.3, 3.5, 10, GREY);
+    const n = whole.indexOf(l) + 1, at = n ? numberAt(l, sheet, taken) : null;
+    if (at) { taken.push(at); write(0, String(n), ox + at[0] - 1, oy + at[1] - 2.3, 3.5, 10, GREY); }
   });
   for (const s of strips(sheet)) {
     const { x0, y0, x1, y1 } = s.box;

@@ -65,6 +65,8 @@ export function dashes(a: Point, b: Point, { on, off } = RULES.dash): [Point, Po
 
 export interface Piece { a: Point; b: Point; w: number; h: number; id: string }
 
+const STUB = 5;
+
 /**
  * A dashed line that leaves a corner at a slant stays close to the line it left for a while: there its dashes would
  * stand less than a finger's gap from it. So it is drawn whole until it is clear, and dashed from there.
@@ -76,6 +78,9 @@ function broken(a: Point, b: Point, w: number, others: Piece[], rules: Profile):
   let from = 0, to = L;
   while (from < L && near(from)) from += 0.25;
   while (to > from && near(to)) to -= 0.25;
+  // What is left whole at an end is never a mere dot under a bead of glue.
+  if (from > 0) from = Math.max(from, STUB);
+  if (to < L) to = Math.min(to, L - STUB);
   const head = from > 0 ? from + rules.dash.off : 0, tail = to < L ? to - rules.dash.off : L;
   if (tail - head < rules.dash.on) return [[a, b]];
   return [

@@ -8,5 +8,7 @@
   9: one status line. 10: the sheet waits for a pause (`results/speed.json`). 11: pale print. 12: a profile for a 3 mm bead.
   14: the corner is cut on screen. 15: 1.2 mm lines and a note on the nozzle (not tried). 16: rays meet on the retina.
   17: strips are numbered in Roman; line numbers keep clear.
+- Recheck round 1 findings 21-25 fixed (2026-12-25): one step of undo taken at the first change (`tools/check.mjs`); the floor of the right-angle
+  mark drawn whole; cone numbers clear of each other, parts share their line's number, no stub under 5 mm (`tests/recheck.test.ts`).
 - Next: recheck. The review's Experience list is for polish.
 - Known: nothing printed or touched.

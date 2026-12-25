@@ -40,7 +40,13 @@ const kept = (diagram: string): Edits => { try { return readEdits(localStorage.g
 
 /** One step back: the sheet as it was before the last thing done to it. */
 let before: Edits | null = null;
-const remember = () => { before = structuredClone(edits); const u = document.querySelector<HTMLButtonElement>('#undo'); if (u) u.disabled = false; };
+/** The field being typed in: the step back is taken at its first letter, and not again for each one. */
+let typingIn: string | null = null;
+const same = (a: Edits, b: Edits) => JSON.stringify(apply(a, lang)) === JSON.stringify(apply(b, lang));
+const canUndo = () => !!before && before.diagram === edits.diagram && !same(before, edits);
+const offerUndo = () => { const u = document.querySelector<HTMLButtonElement>('#undo'); if (u) u.disabled = !canUndo(); };
+/** After something was done: `was` becomes the step back, unless nothing came of it. */
+const keepStep = (was: Edits) => { if (same(was, edits)) return; before = was; typingIn = null; offerUndo(); };
 
 interface View { sheet: LaidOut; readonly feel: Float32Array; look: HTMLCanvasElement; readonly dark: HTMLCanvasElement; f: Field }
 
@@ -274,6 +280,8 @@ function render() {
   // A field that is about to be replaced must not act again as it goes.
   clearTimeout(waiting);
   waiting = 0;
+  typingIn = null;
+  app.querySelectorAll('input').forEach((i) => { i.onfocus = i.oninput = i.onchange = null; });
   document.documentElement.lang = lang;
   const names = sheetNow().labels;
   const corners = edits.corners, tri = edits.diagram === 'triangle';
@@ -293,7 +301,7 @@ function render() {
   <section aria-labelledby="h-changed"><h2 id="h-changed">${t('changed')}</h2><ul id="messages"></ul></section>
   <section aria-labelledby="h-list"><h2 id="h-list">${t('list')}</h2><ol id="list"></ol>
     <fieldset ${tri ? '' : 'hidden'}><legend>${t('corners')}</legend><div class="corners">${corners.map((p, i) => [0, 1].map((k) => `${k === 0 ? `<span>${t('corner')} ${i + 1}</span>` : ''}<input type="number" inputmode="numeric" min="8" max="${k ? RULES.sheet.h - 8 : RULES.sheet.w - 8}" value="${p[k]}" data-corner="${i}" data-axis="${k}" aria-label="${t('corner')} ${i + 1}, ${t(k ? 'down' : 'across')}">`).join('')).join('')}</div></fieldset>
-    <fieldset><legend>${t('add')}</legend><label for="add-kind">${t('kind')}</label><select id="add-kind">${(['line', 'dashed', 'circle', 'name'] as const).map((k) => `<option value="${k}">${kindName(k, lang)}</option>`).join('')}</select><p id="add-help">${t('addHelp')}</p><div class="pairs">${[['x1', 'across', 30], ['y1', 'down', 30], ['x2', 'across2', 70], ['y2', 'down2', 30]].map(([id, key, v]) => `<label for="add-${id}">${t(key as Key)}</label><input id="add-${id}" type="number" inputmode="numeric" value="${v}">`).join('')}</div><label for="add-text">${t('nameText')}</label><input id="add-text" maxlength="40"><div class="row"><button type="button" id="add">${t('addIt')}</button><button type="button" id="undo-all">${t('startAgain')}</button><button type="button" id="undo" ${before?.diagram === edits.diagram ? '' : 'disabled'}>${t('undo')}</button></div></fieldset>
+    <fieldset><legend>${t('add')}</legend><label for="add-kind">${t('kind')}</label><select id="add-kind">${(['line', 'dashed', 'circle', 'name'] as const).map((k) => `<option value="${k}">${kindName(k, lang)}</option>`).join('')}</select><p id="add-help">${t('addHelp')}</p><div class="pairs">${[['x1', 'across', 30], ['y1', 'down', 30], ['x2', 'across2', 70], ['y2', 'down2', 30]].map(([id, key, v]) => `<label for="add-${id}">${t(key as Key)}</label><input id="add-${id}" type="number" inputmode="numeric" value="${v}">`).join('')}</div><label for="add-text">${t('nameText')}</label><input id="add-text" maxlength="40"><div class="row"><button type="button" id="add">${t('addIt')}</button><button type="button" id="undo-all">${t('startAgain')}</button><button type="button" id="undo" ${canUndo() ? '' : 'disabled'}>${t('undo')}</button></div></fieldset>
     <div class="row"><button type="button" id="save-json">${t('saveSheet')}</button><label class="check">${t('openSheet')} <input type="file" id="open-json" accept=".json,application/json"></label></div><p id="open-status" class="say" role="status"></p></section>
   <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2>${([['cone', 'coneName', 'coneHelp', ['cone']], ['swell', 'swellName', 'swellHelp', ['swell']], ['stl', 'printerName', 'stlHelp', ['stl', '3mf', 'paper']]] as const).map(([id, name, help, buttons]) => `<h3>${t(name)}</h3><p>${t(help)}</p><div class="row">${buttons.map((b) => `<button type="button" data-make="${b}">${t(b)}</button>`).join('')}</div>${id === 'stl' ? `<p>${t('paperHelp')}</p>` : ''}${buttons.map((b) => `<p id="status-${b}" class="say" role="status" data-for="${id}"></p>`).join('')}`).join('')}<h3>${t('brfName')}</h3><p>${t('brfHelp')}</p><button type="button" data-make="brf">${t('brf')}</button><p id="status-brf" class="say" role="status"></p></section>
   <section aria-labelledby="h-together"><h2 id="h-together">${t('togetherName')}</h2><ol>${together(lang).map((x) => `<li>${esc(x)}</li>`).join('')}</ol></section>
@@ -319,13 +327,19 @@ function render() {
   $<HTMLInputElement>('#sound').onchange = (e) => { sounds = (e.target as HTMLInputElement).checked; if (sounds) startSound(); };
   app.querySelectorAll<HTMLButtonElement>('[data-make]').forEach((b) => { b.id = `make-${b.dataset.make}`; b.onclick = () => void make(b.dataset.make!); });
   app.querySelectorAll<HTMLInputElement>('[data-label]').forEach((input) => {
-    input.onfocus = () => remember();
-    input.oninput = () => { edits.words[input.dataset.label!] = input.value; soon(input.dataset.label!, input.value); };
+    input.onfocus = () => { typingIn = null; };
+    input.oninput = () => {
+      const id = input.dataset.label!;
+      if (typingIn !== id) { before = structuredClone(edits); typingIn = id; }
+      edits.words[id] = input.value;
+      offerUndo();
+      soon(id, input.value);
+    };
     input.onchange = () => { if (waiting) update(); };
   });
   app.querySelectorAll<HTMLInputElement>('[data-corner]').forEach((input) => {
     input.onchange = () => {
-      remember();
+      const was = structuredClone(edits);
       const i = Number(input.dataset.corner), k = Number(input.dataset.axis), max = Number(input.max);
       const v = Math.max(8, Math.min(max, Math.round(Number(input.value) || 0)));
       edits.corners[i][k] = v;
@@ -333,6 +347,7 @@ function render() {
       if (k === 1 && i < 2) edits.corners[1 - i][1] = v;
       app.querySelectorAll<HTMLInputElement>('[data-corner]').forEach((other) => { other.value = String(edits.corners[Number(other.dataset.corner)][Number(other.dataset.axis)]); });
       update();
+      keepStep(was);
       tell(`${t('corner')} ${i + 1}: ${place(ours.sheet, edits.corners[i], lang)}. ${newDecisions()}`);
     };
   });
@@ -343,19 +358,19 @@ function render() {
     const d = b.dataset;
     if (d.open) { open = open === d.open ? '' : d.open; update(); $(`[data-open="${d.open}"]`).focus(); }
     else if (d.move) {
-      remember();
+      const was = structuredClone(edits);
       const [id, x, y] = d.move.split(':');
       const added = edits.added.find((a) => a.id === id);
       if (added) { added.at[0] += Number(x); added.at[1] += Number(y); if (added.kind !== 'circle') { added.at[2] += Number(x); added.at[3] += Number(y); } }
       else edits.moved[id] = [(edits.moved[id]?.[0] ?? 0) + Number(x), (edits.moved[id]?.[1] ?? 0) + Number(y)];
-      update(); $(`[data-move="${d.move}"]`).focus();
+      update(); keepStep(was); $(`[data-move="${d.move}"]`).focus();
       const line = ours.sheet.lines.find((l) => l.id === id);
       if (line) tell(`${line.name[lang]}: ${place(ours.sheet, line.pts[Math.floor((line.pts.length - 1) / 2)], lang)}. ${newDecisions()}`);
     } else if (d.remove) {
-      remember();
+      const was = structuredClone(edits);
       if (edits.added.some((a) => `label:${a.id}` === d.remove || a.id === d.remove)) edits.added = edits.added.filter((a) => `label:${a.id}` !== d.remove && a.id !== d.remove);
       else edits.removed.push(d.remove);
-      keep(); redraw(d.remove.startsWith('label:') ? '#h-names + .field input, #add-kind' : '#add-kind');
+      keepStep(was); keep(); redraw(d.remove.startsWith('label:') ? '#h-names + .field input, #add-kind' : '#add-kind');
       tell(`${t('removed')} ${newDecisions()}`);
     }
   };
@@ -366,23 +381,23 @@ function render() {
     const text = $<HTMLInputElement>('#add-text').value;
     let n = 1;
     while (edits.added.some((a) => a.id === `new-${n}`)) n++;
-    remember();
+    const was = structuredClone(edits);
     edits.added.push({ id: `new-${n}`, kind, at, ...(kind === 'name' ? { text } : {}) });
-    keep(); redraw('#add');
+    keepStep(was); keep(); redraw('#add');
     const said = describe(ours.sheet, lang).find((x) => x.id === `new-${n}`)?.text ?? `${kindName(kind, lang)}. `;
     tell(`${t('added')} ${said} ${newDecisions()}`);
   };
-  $('#undo-all').onclick = () => { remember(); edits = fresh(edits.diagram); open = ''; keep(); redraw('#undo-all'); tell(t('startedAgain')); };
+  $('#undo-all').onclick = () => { const was = edits; edits = fresh(was.diagram); keepStep(was); open = ''; keep(); redraw('#undo-all'); tell(t('startedAgain')); };
   $('#undo').onclick = () => {
-    if (!before || before.diagram !== edits.diagram) return;
-    edits = before; before = null; open = ''; keep(); redraw('#undo-all');
+    if (!canUndo()) return;
+    edits = before!; before = null; open = ''; keep(); redraw('#undo-all');
     tell(t('undone'));
   };
   $('#save-json').onclick = () => save(`${edits.diagram}.json`, 'application/json', writeEdits(edits));
   $<HTMLInputElement>('#open-json').onchange = async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    try { const read = readEdits(file.size < 100_000 ? await file.text() : ''); keep(); edits = kept(read.diagram); remember(); edits = read; keep(); redraw('#choose'); }
+    try { const read = readEdits(file.size < 100_000 ? await file.text() : ''); keep(); const was = kept(read.diagram); edits = read; keepStep(was); keep(); redraw('#choose'); }
     catch { $('#open-status').textContent = t('notASheet'); }
   };
   $('#messages').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-about]'); if (b) goTo(b.dataset.about!); };

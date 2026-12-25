@@ -42,7 +42,7 @@ The core is in `src/core/`, with no page in it. Why it is this way, and the rule
 
 | What | Result | From |
 |---|---|---|
-| Our braille against liblouis, 264 Hindi and English words | all the same | `tests/braille.test.ts` |
+| Our braille against liblouis, 303 Hindi and English words, numbers and signs | all the same | `tests/braille.test.ts` |
 | Twelve diagrams in both languages, measured on the finished mesh | closed; at least 3 mm between lines, braille and words | `tests/diagrams.test.ts` |
 | 300 awkward triangles with short and long names | every name on the sheet or in the key, 3 mm clear | `tests/triangle.test.ts` |
 | The page: accessibility rules, keys alone, offline, the printed 10 cm line, the sound | [results/page.json](results/page.json) | `tools/check.mjs` |

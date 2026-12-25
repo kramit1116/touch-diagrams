@@ -175,6 +175,7 @@ If time is short, cut in this order: tracing a photo, 3MF, the leaning file, dia
 
 - **Drawing** is by typing: add a line, dashed line, circle or name; move or remove any part. Nothing is dragged with a mouse. There are no arrows, areas or points to add.
 - **Textures** are not used in the twelve diagrams; only the test sheet has them.
+- **The eye's rays** meet 3 mm in front of the back wall, not on it: on the wall their meeting, the wall and the root of the nerve would be one lump under the finger.
 - **Big diagrams** (cell, eye, water cycle) are one plain sheet each, not an overview and a detail.
 - **Not built:** tracing a photo, the leaning (upright-printed) file.
 - **Additions that stand too near** (under 3 mm and not touching) are said in words, with a way there.

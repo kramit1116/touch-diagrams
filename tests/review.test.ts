@@ -74,7 +74,7 @@ describe('awkward triangles (finding 6)', () => {
         // The height runs from the third corner toward the base and stops at it, never past either end.
         for (const p of by('height').pts.concat(by('foot').pts)) expect((p[1] - F[1]) * (p[1] - top[1])).toBeLessThanOrEqual(0.01);
         // The mark stands on a line that is there: the base, or the base carried on.
-        const floor = s.lines.filter((l) => l.id === 'base' || l.id === 'onward');
+        const floor = s.lines.filter((l) => l.id === 'base' || l.id.startsWith('onward'));
         const on = (p: Point) => floor.some((l) => pointSegment(p, l.pts[0], l.pts[1]) < 0.1);
         expect(on(F)).toBe(true);
         expect(on(mark[0]) || Math.abs(mark[0][0] - F[0]) <= RULES.markSide, what).toBe(true);
