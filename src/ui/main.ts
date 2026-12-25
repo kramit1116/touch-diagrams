@@ -24,15 +24,35 @@ import { noiseVoice } from './sound';
 import { say, type Key } from './strings';
 
 const RES = 0.25;
-let lang: Lang = (localStorage.getItem('lang') as Lang) === 'en' ? 'en' : 'hi';
+/**
+ * What is kept on this computer. A browser may refuse all of it, as managed school computers do; the page then does
+ * everything it does, and only forgets when it is closed.
+ */
+const store = {
+  get(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Not kept.
+    }
+  },
+};
+let lang: Lang = (store.get('lang') as Lang) === 'en' ? 'en' : 'hi';
 const t = (k: Key) => say(lang, k);
 
 // What the teacher has said. Everything else follows from it, and it is kept on this computer.
-let edits: Edits = (() => { try { return readEdits(localStorage.getItem('sheet') ?? ''); } catch { return fresh(); } })();
+let edits: Edits = (() => { try { return readEdits(store.get('sheet') ?? ''); } catch { return fresh(); } })();
 let touch = false, printed = false, sounds = false, open = '', changing = false;
 
 // The first visit starts with the fingers: the book's drawing in the dark, then ours, and one thing to find.
-let quest = localStorage.getItem('tried') !== '1' && edits.diagram === 'triangle';
+let quest = store.get('tried') !== '1' && edits.diagram === 'triangle';
 if (quest) { touch = true; printed = true; }
 /** Whether each drawing has been under the finger, how long it has rested on the right angle, and whether it was found. */
 const felt2 = { ours: false, book: false };
@@ -46,11 +66,11 @@ let lit = '';
 
 const sheetNow = (): Sheet => apply(edits, lang);
 const keep = () => {
-  localStorage.setItem('sheet', writeEdits(edits));
+  store.set('sheet', writeEdits(edits));
   // Every diagram keeps its own changes: looking at another one costs nothing.
-  localStorage.setItem(`sheet:${edits.diagram}`, writeEdits(edits));
+  store.set(`sheet:${edits.diagram}`, writeEdits(edits));
 };
-const kept = (diagram: string): Edits => { try { return readEdits(localStorage.getItem(`sheet:${diagram}`) ?? ''); } catch { return fresh(diagram); } };
+const kept = (diagram: string): Edits => { try { return readEdits(store.get(`sheet:${diagram}`) ?? ''); } catch { return fresh(diagram); } };
 
 /** One step back: the sheet as it was before the last thing done to it. */
 let before: Edits | null = null;
@@ -203,7 +223,7 @@ function seek(passed: number) {
   resting += Math.min(passed, 100);
   if (resting < 800) return;
   found = true;
-  localStorage.setItem('tried', '1');
+  store.set('tried', '1');
   showQuest();
 }
 
@@ -449,7 +469,7 @@ function render() {
     showQuest();
     draw();
   };
-  const endQuest = () => { quest = false; localStorage.setItem('tried', '1'); };
+  const endQuest = () => { quest = false; store.set('tried', '1'); };
   $('#q-ours').onclick = () => { printed = false; pressed(); canvas.focus(); };
   $('#q-eye').onclick = () => { endQuest(); touch = false; printed = false; pressed(); $('#eye').focus(); };
   $('#q-names').onclick = () => { endQuest(); touch = false; pressed(); $('#h-names + .field input, #h-names ~ div input, #undo-all').focus(); };
@@ -460,7 +480,7 @@ function render() {
   watcher?.disconnect();
   watcher = new IntersectionObserver((seen) => { previewsSeen = seen.some((e) => e.isIntersecting); if (previewsSeen && previewsOld) previews(); }, { rootMargin: '300px' });
   watcher.observe($('#h-make').parentElement!);
-  $('#lang').onclick = () => { lang = lang === 'hi' ? 'en' : 'hi'; localStorage.setItem('lang', lang); render(); $('#lang').focus(); };
+  $('#lang').onclick = () => { lang = lang === 'hi' ? 'en' : 'hi'; store.set('lang', lang); render(); $('#lang').focus(); };
   $('#eye').onclick = () => { touch = false; pressed(); };
   $('#finger').onclick = () => { touch = true; announce(''); pressed(); };
   $('#ours').onclick = () => { printed = false; pressed(); };
@@ -584,4 +604,4 @@ let watcher: IntersectionObserver | null = null;
 const book = prepare(asPrinted());
 render();
 requestAnimationFrame(frame);
-if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('sw.js');
+if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('sw.js').catch(() => undefined);

@@ -34,6 +34,7 @@
  ],
  "narrow_message": "आधार और दो भुजाएँ 10° पर मिलती हैं। उँगली को यह एक मोटी रेखा लगेगी। एक कोना खिसकाइए। वहाँ ले चलिए",
  "diagrams": 12,
+ "blocked_storage_file": 1189684,
  "offline": true,
  "offline_file": 1070184,
  "said_after_adding": "जोड़ दिया। रेखा: ऊपर बाईं ओर से ऊपर बीच में तक, 4 सेमी। ",
@@ -41,8 +42,8 @@
  "found_en": "Here is the right angle.",
  "touch_spot_on_base": true,
  "slow_phone": {
-  "msPerLetter": 11,
-  "msForTheSheetAfterAPause": 235
+  "msPerLetter": 24,
+  "msForTheSheetAfterAPause": 436
  },
  "print_cut": [],
  "sound": {

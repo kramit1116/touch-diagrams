@@ -8,7 +8,13 @@ const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(`${execSync('npm root -g').toString().trim()}/playwright`)); }
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4319', '--strictPort'], { stdio: 'pipe' });
-await new Promise((ok) => server.stdout.on('data', (d) => d.toString().includes('4319') && ok()));
+let complaint = '';
+server.stderr.on('data', (d) => (complaint += d));
+await new Promise((ok, no) => {
+  server.stdout.on('data', (d) => d.toString().includes('4319') && ok());
+  // Another preview on the port, or no build: say which.
+  server.on('exit', (code) => no(new Error(`the preview server ended (${code}): ${complaint.trim()}`)));
+});
 const URL = 'http://localhost:4319/';
 mkdirSync('shots', { recursive: true });
 mkdirSync('results', { recursive: true });
@@ -143,6 +149,35 @@ try {
     await page.addScriptTag({ content: axe });
     const v = await page.evaluate(async () => (await window.axe.run()).violations.map((x) => `${x.id} ${x.nodes.length} ${x.nodes[0].target}`));
     v.forEach((x) => problems.push(`axe circle: ${x}`));
+    await context.close();
+  }
+
+  // A browser that refuses all storage: the page draws, takes a name, changes a diagram and makes a file.
+  {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, acceptDownloads: true });
+    await context.addInitScript(() => {
+      const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
+      Object.defineProperty(window, 'localStorage', { configurable: true, get: blocked });
+      Object.defineProperty(window, 'indexedDB', { configurable: true, get: blocked });
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => problems.push(`storage blocked: ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && problems.push(`storage blocked, console: ${m.text()}`));
+    await page.goto(URL);
+    await page.waitForSelector('#label-base', { timeout: 5000 }).catch(() => problems.push('storage blocked: nothing is drawn'));
+    if (await page.locator('#label-base').count()) {
+      await page.fill('#label-base', 'भुजा');
+      await page.locator('#label-base').press('Tab');
+      await choose(page, 'circle');
+      await unfold(page);
+      const before = await page.locator('#list li').count();
+      await page.locator('#add').click();
+      expect(await page.locator('#list li').count() === before + 1, 'storage blocked: the diagram cannot be changed');
+      await page.click('#lang');
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.click('#make-stl')]);
+      out.blocked_storage_file = readFileSync(await download.path()).length;
+      expect(out.blocked_storage_file > 1000, 'storage blocked: no file');
+    }
     await context.close();
   }
 
