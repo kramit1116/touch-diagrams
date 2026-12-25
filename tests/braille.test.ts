@@ -7,7 +7,7 @@ describe('braille', () => {
     const count = (lang: string) => (rows as string[][]).filter((r) => r[0] === lang).length;
     expect(count('hi')).toBeGreaterThanOrEqual(200);
     expect(count('en')).toBeGreaterThanOrEqual(60);
-    const wrong = (rows as string[][]).map(([, word, ref]) => ({ word, ref, ours: asUnicode(toBraille(word).cells), unknown: toBraille(word).unknown }))
+    const wrong = (rows as string[][]).map(([lang, word, ref]) => ({ lang, word, ref, ours: asUnicode(toBraille(word, lang as 'hi').cells), unknown: toBraille(word, lang as 'hi').unknown }))
       .filter((r) => r.ref !== r.ours || r.unknown.length);
     expect(wrong).toEqual([]);
   });

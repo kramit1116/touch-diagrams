@@ -1,7 +1,7 @@
 // What a teacher has changed about a diagram, kept apart from the diagram itself: so that the other language keeps it,
 // and so that the whole of it is a small file that can be given to another teacher.
 import { DIAGRAMS } from './diagrams';
-import { RULES, type Line, type Point, type Sheet } from './sheet';
+import { RULES, dist, pointSegment, type Label, type Line, type Name, type Point, type Sheet } from './sheet';
 import { triangle } from './templates';
 import type { Lang } from './words';
 
@@ -23,13 +23,57 @@ export const kindName = (k: keyof typeof KINDS, lang: Lang) => KINDS[k][lang ===
 const inX = (v: number) => Math.max(6, Math.min(RULES.sheet.w - 6, v));
 const inY = (v: number) => Math.max(6, Math.min(RULES.sheet.h - 6, v));
 
+/** Which line a name belongs to: the one it says, else the one with its id, else the nearest. */
+function ownerOf(label: Label, lines: Line[]): string | undefined {
+  if (label.of) return label.of;
+  if (lines.some((l) => l.id === label.id)) return label.id;
+  let best: string | undefined, d = 8;
+  for (const l of lines) for (let i = 1; i < l.pts.length; i++) {
+    const e = pointSegment(label.at, l.pts[i - 1], l.pts[i]);
+    if (e < d) [d, best] = [e, l.id];
+  }
+  return best;
+}
+
+const on = (p: Point, l: Line) => l.pts.slice(1).some((q, i) => pointSegment(p, l.pts[i], q) < 1.5);
+const crosses = (a: Line, b: Line) => {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return a.pts.slice(1).some((q, i) => b.pts.slice(1).some((s, j) => side(a.pts[i], q, b.pts[j]) * side(a.pts[i], q, s) < 0 && side(b.pts[j], s, a.pts[i]) * side(b.pts[j], s, q) < 0));
+};
+
+/** Two lines hang together if one ends on the other, or they touch without crossing, as a tangent does. */
+const meet = (a: Line, b: Line) => {
+  const ends = (l: Line) => [l.pts[0], l.pts[l.pts.length - 1]].filter(() => dist(l.pts[0], l.pts[l.pts.length - 1]) > 0.5);
+  if (ends(a).some((p) => on(p, b)) || ends(b).some((p) => on(p, a))) return true;
+  return !crosses(a, b) && (a.pts.some((p) => on(p, b)) || b.pts.some((p) => on(p, a)));
+};
+
+/** Pairs that touched in the diagram as made and, after a move, do not. */
+function cameApart(before: Line[], after: Line[]): [Name, Name][] {
+  const now = new Map(after.map((l) => [l.id, l])), out: [Name, Name][] = [];
+  const whole = before.filter((l) => !l.mark && !l.partOf);
+  whole.forEach((a, i) => {
+    for (const b of whole.slice(i + 1)) {
+      const x = now.get(a.id), y = now.get(b.id);
+      if (x && y && meet(a, b) && !meet(x, y)) out.push([a.name, b.name]);
+    }
+  });
+  return out;
+}
+
 export function apply(e: Edits, lang: Lang): Sheet {
   const d = DIAGRAMS.find((x) => x.id === e.diagram) ?? DIAGRAMS[0];
   const base = d.id === 'triangle' ? triangle({ lang, A: e.corners[0], B: e.corners[1], C: e.corners[2] }) : d.make(lang);
   const shift = (id: string, p: Point): Point => (e.moved[id] ? [inX(p[0] + e.moved[id][0]), inY(p[1] + e.moved[id][1])] : p);
   const gone = new Set(e.removed);
   const lines: Line[] = base.lines.filter((l) => !gone.has(l.id) && !(l.partOf && gone.has(l.partOf))).map((l) => ({ ...l, pts: l.pts.map((p) => shift(l.partOf ?? l.id, p)) }));
-  const labels = base.labels.filter((l) => !gone.has(`label:${l.id}`)).map((l) => ({ ...l, text: e.words[l.id] ?? l.text }));
+  // A name goes where its line goes, and goes away with it.
+  const labels = base.labels.flatMap((l) => {
+    const owner = ownerOf(l, base.lines);
+    if (gone.has(`label:${l.id}`) || (owner && gone.has(owner))) return [];
+    return [{ ...l, at: owner ? shift(owner, l.at) : l.at, text: e.words[l.id] ?? l.text }];
+  });
+  const apart = cameApart(base.lines, lines);
   for (const a of e.added) {
     const name = { hi: kindName(a.kind, 'hi'), en: kindName(a.kind, 'en') };
     const [x = 20, y = 20, u = 60, v = 20] = a.at;
@@ -39,7 +83,7 @@ export function apply(e: Edits, lang: Lang): Sheet {
       lines.push({ id: a.id, name, weight: 'definite', pts: Array.from({ length: 65 }, (_, i): Point => [inX(x + r * Math.cos((i * Math.PI) / 32)), inY(y + r * Math.sin((i * Math.PI) / 32))]) });
     } else lines.push({ id: a.id, name, weight: a.kind === 'dashed' ? 'quiet' : 'definite', dashed: a.kind === 'dashed', pts: [[inX(x), inY(y)], [inX(u), inY(v)]] });
   }
-  return { ...base, lines, labels };
+  return { ...base, lines, labels, ...(apart.length ? { apart } : {}) };
 }
 
 /** Reads a saved sheet; anything that is not one is refused. */

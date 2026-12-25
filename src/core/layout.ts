@@ -2,7 +2,7 @@
 // room, its own first cells go there, or a little way off with a lead line, and the whole word goes into the key.
 // No label is ever left out in silence.
 import { signs, toBraille } from './braille';
-import { RULES, dist, pieces, pointSegment, type Label, type Line, type Piece, type Point, type Sheet } from './sheet';
+import { RULES, dist, pieces, pointSegment, type Label, type Line, type Piece, type Point, type Profile, type Sheet } from './sheet';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 export interface Placed extends Label { cells: number[]; x: number; y: number; box: Box; sign?: string }
@@ -12,7 +12,7 @@ export type Note =
   | { rule: 'no-room'; id: string; label: string };
 export interface LaidOut extends Sheet { placed: Placed[]; key: KeyEntry[]; notes: Note[]; dots: Point[] }
 
-const { braille, dot, gap, margin } = RULES;
+const { braille, dot, margin } = RULES;
 
 export const dotsOf = (cells: number[], x: number, y: number): Point[] => cells.flatMap((m, i) => [0, 1, 2, 3, 4, 5].filter((b) => (m >> b) & 1)
   .map((b): Point => [x + i * braille.cellStep + (b > 2 ? braille.dotStep : 0), y + (b % 3) * braille.dotStep]));
@@ -54,14 +54,15 @@ function offsets(w: number, h: number, near: number, far: number, side?: Label['
   return list;
 }
 
-function lay(sheet: Sheet): LaidOut {
+function lay(sheet: Sheet, rules: Profile): LaidOut {
+  const { gap, pad } = rules;
   // Room is kept round a dashed line as if it were whole.
-  const solid = pieces(sheet.lines.map((l) => ({ ...l, dashed: false })));
+  const solid = pieces(sheet.lines.map((l) => ({ ...l, dashed: false })), rules);
   const leads: Line[] = [];
   const placed: Placed[] = [], key: KeyEntry[] = [], notes: Note[] = [];
 
   const fits = (box: Box, lines: Piece[]) => box.x0 >= margin && box.y0 >= margin && box.x1 <= sheet.w - margin && box.y1 <= sheet.h - margin
-    && lines.every((p) => segmentBox(p.a, p.b, box) - p.w / 2 >= gap) && placed.every((q) => boxBox(box, q.box) >= gap);
+    && lines.every((p) => segmentBox(p.a, p.b, { x0: box.x0 - pad, y0: box.y0 - pad, x1: box.x1 + pad, y1: box.y1 + pad }) - p.w / 2 >= gap) && placed.every((q) => boxBox(box, q.box) >= gap);
 
   const find = (cells: number[], at: Point, near: number, far: number, side: Label['side'], lines: Piece[], ok?: (box: Box) => boolean) => {
     const [w, h] = sizeOf(cells);
@@ -76,14 +77,14 @@ function lay(sheet: Sheet): LaidOut {
   const lead = (at: Point, box: Box, lines: Piece[]): [Point, Point] | null => {
     const to: Point = [Math.max(box.x0, Math.min(at[0], box.x1)), Math.max(box.y0, Math.min(at[1], box.y1))];
     const long = dist(at, to);
-    const length = long - gap - RULES.quiet.w / 2;
+    const length = long - gap - pad - rules.quiet.w / 2;
     if (length < RULES.shortestLine) return null;
     const end: Point = [at[0] + ((to[0] - at[0]) * length) / long, at[1] + ((to[1] - at[1]) * length) / long];
     // It may start on the line it speaks of; further along it must keep clear of everything.
     for (let s = 5; s <= length; s += 0.5) {
       const p: Point = [at[0] + ((end[0] - at[0]) * s) / length, at[1] + ((end[1] - at[1]) * s) / length];
-      if (lines.some((l) => pointSegment(p, l.a, l.b) - l.w / 2 - RULES.quiet.w / 2 < gap)) return null;
-      if (placed.some((q) => pointBox(p, q.box) - RULES.quiet.w / 2 < gap)) return null;
+      if (lines.some((l) => pointSegment(p, l.a, l.b) - l.w / 2 - rules.quiet.w / 2 < gap)) return null;
+      if (placed.some((q) => pointBox(p, q.box) - rules.quiet.w / 2 - pad < gap)) return null;
     }
     return [at, end];
   };
@@ -97,14 +98,14 @@ function lay(sheet: Sheet): LaidOut {
   const labels = sheet.labels.filter((l) => l.text.trim() !== '');
   for (const label of labels) {
     const text = label.text.trim();
-    const { cells, unknown } = toBraille(text);
+    const { cells, unknown } = toBraille(text, sheet.lang);
     if (unknown.length) notes.push({ rule: 'letters', id: label.id, label: text, unknown });
     if (!cells.some((c) => c !== 0)) continue;
-    const lines = [...solid, ...pieces(leads)];
+    const lines = [...solid, ...pieces(leads, rules)];
     const spot = find(cells, label.at, 0, 9, label.side, lines) ?? find(cells, label.at, 0, 12, undefined, lines);
     if (spot) { put(label, cells, spot); continue; }
 
-    const short = signs(text).filter((s) => !taken.has(s.cells.join()) && !labels.some((o) => o !== label && toBraille(o.text.trim()).cells.join() === s.cells.join()));
+    const short = signs(text, sheet.lang).filter((s) => !taken.has(s.cells.join()) && !labels.some((o) => o !== label && toBraille(o.text.trim(), sheet.lang).cells.join() === s.cells.join()));
     let done = false;
     for (const s of short) {
       const near = find(s.cells, label.at, 0, 14, label.side, lines) ?? find(s.cells, label.at, 0, 14, undefined, lines);
@@ -130,17 +131,18 @@ function lay(sheet: Sheet): LaidOut {
 }
 
 const scaled = (sheet: Sheet, k: number): Sheet => ({
+  ...sheet,
   w: Math.round(sheet.w * k), h: Math.round(sheet.h * k),
   lines: sheet.lines.map((l) => ({ ...l, pts: l.pts.map(([x, y]): Point => [x * k, y * k]) })),
-  labels: sheet.labels.map((l) => ({ ...l, at: [l.at[0] * k, l.at[1] * k] })),
+  labels: sheet.labels.map((l) => ({ ...l, at: [l.at[0] * k, l.at[1] * k] as Point })),
 });
 
 /** Lays the sheet out, and draws it all larger when a label finds no room, as far as the largest plate allows. */
-export function layout(sheet: Sheet): LaidOut {
-  let out = lay(sheet);
+export function layout(sheet: Sheet, rules: Profile = RULES): LaidOut {
+  let out = lay(sheet, rules);
   for (const k of [1.15, 1.3]) {
     if (!out.notes.some((n) => n.rule === 'no-room') || sheet.w * k > RULES.sheet.maxW || sheet.h * k > RULES.sheet.maxH) break;
-    const larger = lay(scaled(sheet, k));
+    const larger = lay(scaled(sheet, k), rules);
     if (larger.notes.length < out.notes.length) out = larger;
   }
   return out;

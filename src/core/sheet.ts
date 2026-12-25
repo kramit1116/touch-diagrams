@@ -7,6 +7,9 @@ export type Point = [number, number];
 export type Weight = 'definite' | 'quiet';
 export interface Name { hi: string; en: string }
 
+/** How one way of making a sheet is felt: how thick its lines come out, and how much room they need. */
+export interface Profile { gap: number; pad: number; definite: { w: number; h: number }; quiet: { w: number; h: number }; dash: { on: number; off: number } }
+
 export interface Line {
   id: string;
   /** What it is, said aloud: "base", "height". */
@@ -28,10 +31,19 @@ export interface Label {
   text: string;
   /** The place it belongs to. */
   at: Point;
+  /** The id of the line it names: it moves and goes with that line. */
+  of?: string;
   side?: 'above' | 'below' | 'left' | 'right';
 }
 
-export interface Sheet { w: number; h: number; lines: Line[]; labels: Label[] }
+export interface Sheet {
+  w: number; h: number; lines: Line[]; labels: Label[];
+  lang?: 'hi' | 'en';
+  /** What had to be done to what was asked, to be said to the teacher. */
+  asks?: ('flat' | 'outside')[];
+  /** Lines that touched as the diagram was made, and no longer do. */
+  apart?: [Name, Name][];
+}
 
 export const dist = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
@@ -42,9 +54,8 @@ export function pointSegment(p: Point, a: Point, b: Point): number {
 }
 
 /** Dashes that begin and end on a dash, so that a dashed line meets what it touches. */
-export function dashes(a: Point, b: Point): [Point, Point][] {
+export function dashes(a: Point, b: Point, { on, off } = RULES.dash): [Point, Point][] {
   const L = dist(a, b);
-  const { on, off } = RULES.dash;
   const n = Math.max(1, Math.round((L + off) / (on + off)));
   if (n === 1) return [[a, b]];
   const dash = (L - (n - 1) * off) / n;
@@ -58,28 +69,28 @@ export interface Piece { a: Point; b: Point; w: number; h: number; id: string }
  * A dashed line that leaves a corner at a slant stays close to the line it left for a while: there its dashes would
  * stand less than a finger's gap from it. So it is drawn whole until it is clear, and dashed from there.
  */
-function broken(a: Point, b: Point, w: number, others: Piece[]): [Point, Point][] {
+function broken(a: Point, b: Point, w: number, others: Piece[], rules: Profile): [Point, Point][] {
   const L = dist(a, b);
   const at = (s: number): Point => [a[0] + ((b[0] - a[0]) * s) / L, a[1] + ((b[1] - a[1]) * s) / L];
-  const near = (s: number) => others.some((o) => pointSegment(at(s), o.a, o.b) - (o.w + w) / 2 < RULES.gap);
+  const near = (s: number) => others.some((o) => pointSegment(at(s), o.a, o.b) - (o.w + w) / 2 < rules.gap);
   let from = 0, to = L;
   while (from < L && near(from)) from += 0.25;
   while (to > from && near(to)) to -= 0.25;
-  const head = from > 0 ? from + RULES.dash.off : 0, tail = to < L ? to - RULES.dash.off : L;
-  if (tail - head < RULES.dash.on) return [[a, b]];
+  const head = from > 0 ? from + rules.dash.off : 0, tail = to < L ? to - rules.dash.off : L;
+  if (tail - head < rules.dash.on) return [[a, b]];
   return [
     ...(from > 0 ? [[a, at(from)] as [Point, Point]] : []),
-    ...dashes(at(head), at(tail)),
+    ...dashes(at(head), at(tail), rules.dash),
     ...(to < L ? [[at(to), b] as [Point, Point]] : []),
   ];
 }
 
 /** Every line as straight raised pieces. */
-export function pieces(lines: Line[]): Piece[] {
-  const make = (l: Line, [a, b]: [Point, Point]): Piece => ({ a, b, ...(l.size ?? RULES[l.weight]), id: l.id });
+export function pieces(lines: Line[], rules: Profile = RULES): Piece[] {
+  const make = (l: Line, [a, b]: [Point, Point]): Piece => ({ a, b, ...(l.size ?? rules[l.weight]), id: l.id });
   const segments = (l: Line) => l.pts.slice(1).map((p, i): [Point, Point] => [l.pts[i], p]);
   const whole = lines.filter((l) => !l.dashed).flatMap((l) => segments(l).map((s) => make(l, s)));
-  return [...whole, ...lines.filter((l) => l.dashed).flatMap((l) => segments(l).flatMap(([a, b]) => broken(a, b, RULES[l.weight].w, whole).map((s) => make(l, s))))];
+  return [...whole, ...lines.filter((l) => l.dashed).flatMap((l) => segments(l).flatMap(([a, b]) => broken(a, b, rules[l.weight].w, whole, rules).map((s) => make(l, s))))];
 }
 
 export interface Narrow { first: string; second: string; at: Point; degrees: number }

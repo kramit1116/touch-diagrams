@@ -6,6 +6,7 @@ import { dotsOf, layout } from '../src/core/layout';
 import { conePaper, order, swellPaper, type Print } from '../src/core/paper';
 import { A4, pdf, type Mark } from '../src/core/pdf';
 import { triangle } from '../src/core/templates';
+import { RULES } from '../src/core/sheet';
 import { toBraille } from '../src/core/braille';
 
 const print: Print = (text, size, wide) => { const w = Math.min(wide, text.length * size * 0.5); return { width: 8, height: 8, ink: new Uint8Array(64).fill(1), mm: { w, h: size } }; };
@@ -22,7 +23,7 @@ describe('the paper ways', () => {
       const [sx, sy] = edge.pts[0], right = edge.pts[1][0];
       // Turned over, as the strip is when it is stuck down.
       const turned = printed.map(([x, y]) => [right - x + sx - sx, y - sy]);
-      const meant = dotsOf(p.cells, p.x, p.y).map(([x, y]) => [x - p.box.x0 + 2, y - p.box.y0 + 2]);
+      const meant = dotsOf(p.cells, p.x, p.y).map(([x, y]) => [x - p.box.x0 + RULES.cone.pad, y - p.box.y0 + RULES.cone.pad]);
       expect(turned.length).toBe(meant.length);
       turned.forEach((t, i) => { expect(t[0]).toBeCloseTo(meant[i][0], 6); expect(t[1]).toBeCloseTo(meant[i][1], 6); });
     }

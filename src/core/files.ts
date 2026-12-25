@@ -11,11 +11,15 @@ const ASCII = ' A1B\'K2L@CIF/MSP"E3H9O6R^DJG>NTQ,*5<-U8V.%[$+X!&;:4\\0Z7(_?W]#Y)
 export const toBrfLine = (cells: number[]) => cells.map((m) => ASCII[m]).join('');
 
 /** Lines of at most `wide` cells, broken between words. */
-export function wrap(text: string, wide = 32): number[][] {
+export function wrap(text: string, wide = 32, lang?: Lang): number[][] {
+  return wrapCells(text.split(/\s+/).filter(Boolean).map((word) => toBraille(word, lang).cells), wide);
+}
+
+/** Words already in cells, a blank between them, into lines. A word is broken only if it is longer than a line. */
+export function wrapCells(words: number[][], wide: number): number[][] {
   const out: number[][] = [];
   let line: number[] = [];
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    let cells = toBraille(word).cells;
+  for (let cells of words.filter((w) => w.length)) {
     if (line.length && line.length + 1 + cells.length > wide) { out.push(line); line = []; }
     if (line.length) line.push(0);
     while (cells.length > wide - line.length) { out.push([...line, ...cells.slice(0, wide - line.length)]); cells = cells.slice(wide - line.length); line = []; }
@@ -31,7 +35,10 @@ export function brf(sheet: LaidOut, lang: Lang): string {
     ...list(sheet, lang).map((d) => d.text.replace(/[।.]$/, '')), '',
     ...together(lang),
   ];
-  const lines = paragraphs.flatMap((p) => (p ? wrap(p).map(toBrfLine) : ['']));
+  // A letter we have no cells for is never left out without a word.
+  const unknown = [...new Set(sheet.placed.map((p) => p.text).concat(sheet.key.map((k) => k.text)).flatMap((x) => toBraille(x, lang).unknown))];
+  if (unknown.length) paragraphs.unshift(lang === 'hi' ? 'ध्यान दें: कुछ चिह्नों की ब्रेल इस फ़ाइल में नहीं है, उन्हें पढ़कर सुनाइए।' : 'Note: some signs have no braille in this file. Please read them aloud.', '');
+  const lines = paragraphs.flatMap((p) => (p ? wrap(p, 32, lang).map(toBrfLine) : ['']));
   const pages: string[] = [];
   for (let i = 0; i < lines.length; i += 25) pages.push(lines.slice(i, i + 25).join('\r\n'));
   return pages.join('\r\n\f') + '\r\n';

@@ -1,19 +1,19 @@
 // The laid-out sheet as one closed solid, and as an STL file.
 import type { ManifoldToplevel } from 'manifold-3d';
 import type { LaidOut } from './layout';
-import { RULES, pieces, type Point } from './sheet';
+import { RULES, pieces, type Point, type Profile } from './sheet';
 
 export interface Mesh { triangles: Float32Array }
 
 /** `plate: false` gives the lines and dots alone, flat underneath, to print straight onto a sheet of paper. */
-export function solid(wasm: ManifoldToplevel, sheet: LaidOut, plate = true): Mesh {
+export function solid(wasm: ManifoldToplevel, sheet: LaidOut, plate = true, rules: Profile = RULES): Mesh {
   const { Manifold, CrossSection } = wasm;
   const top = RULES.plate, sink = 0.2;
   const flip = ([x, y]: Point): [number, number] => [x, sheet.h - y];
   // Flat foot, sloping shoulders: two stacked hulls, no sharp edge under the finger.
-  const bars = pieces(sheet.lines).map(({ a, b, w, h }) => {
+  const bars = pieces(sheet.lines, rules).map(({ a, b, w, h }) => {
     const at = (r: number, z: number, t: number) => [a, b].map((p) => Manifold.cylinder(t, r, r, 24).translate([...flip(p), z]));
-    return Manifold.hull([...at(w / 2, top - sink, sink + h * 0.55), ...at(w / 2 - 0.3, top, h)]);
+    return Manifold.hull([...at(w / 2, top - sink, sink + h * 0.55), ...at(w / 2 - Math.min(0.3, w / 5), top, h)]);
   });
   const { r, h } = RULES.dot, R = (r * r + h * h) / (2 * h);
   const dome = Manifold.sphere(R, 32).translate([0, 0, h - R]).intersect(Manifold.cylinder(h + sink, r, r, 32).translate([0, 0, -sink]));

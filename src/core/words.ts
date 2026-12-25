@@ -13,21 +13,56 @@ export function place(sheet: Sheet, [x, y]: Point, lang: Lang): string {
   return (lang === 'hi' ? hi : en)[v][h];
 }
 
-/** One sentence for each thing on the sheet. */
+/** Which way a straight thing goes. */
+function going(a: Point, b: Point, lang: Lang): string {
+  const eighth = ((Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) % 8) + 8) % 8;
+  const hi = ['दाईं ओर', 'नीचे दाईं ओर', 'नीचे', 'नीचे बाईं ओर', 'बाईं ओर', 'ऊपर बाईं ओर', 'ऊपर', 'ऊपर दाईं ओर'];
+  const en = ['to the right', 'down and right', 'downward', 'down and left', 'to the left', 'up and left', 'upward', 'up and right'];
+  return lang === 'hi' ? `${hi[eighth]} जाती है` : `going ${en[eighth]}`;
+}
+
+const span = (pts: Point[]) => {
+  const x = pts.map((p) => p[0]), y = pts.map((p) => p[1]);
+  return { x: Math.min(...x), y: Math.min(...y), w: Math.max(...x) - Math.min(...x), h: Math.max(...y) - Math.min(...y) };
+};
+
+/** One short sentence for each thing on the sheet. A round thing is said by its middle and width, never point by point. */
 export function describe(sheet: Sheet, lang: Lang): { id: string; text: string }[] {
-  const hi = lang === 'hi', stop = hi ? '।' : '.';
+  const hi = lang === 'hi', stop = hi ? '।' : '.', unit = hi ? 'सेमी' : 'cm';
   return sheet.lines.filter((l) => !l.id.startsWith('lead-') && !l.partOf).map((l) => {
     const name = l.name[lang];
+    const say = (rest: string) => ({ id: l.id, text: `${name}: ${rest}${stop}` });
     if (l.mark) return { id: l.id, text: `${name}, ${place(sheet, l.pts[1] ?? l.pts[0], lang)}${stop}` };
-    const parts = [l, ...sheet.lines.filter((p) => p.partOf === l.id)];
+    // The end of a line drawn apart belongs to it; an arrow head does not move its end.
+    const parts = [l, ...sheet.lines.filter((p) => p.partOf === l.id && !p.id.endsWith('-head'))];
     const last = parts[parts.length - 1].pts;
     const points = [...l.pts.slice(0, -1), last[last.length - 1]];
-    const long = points.slice(1).reduce((n, p, i) => n + dist(points[i], p), 0);
-    const at = points.map((p) => place(sheet, p, lang));
-    const way = at.length > 2
+    const length = cm(points.slice(1).reduce((n, p, i) => n + dist(points[i], p), 0));
+    const from = points[0], to = points[points.length - 1], box = span(points);
+    const middle = place(sheet, [box.x + box.w / 2, box.y + box.h / 2], lang);
+    const closed = points.length > 3 && dist(from, to) < 0.5;
+    if (closed && points.length > 8) {
+      // How far each point is from the oval that fills the same box.
+      const off = points.map(([x, y]) => Math.hypot((x - box.x - box.w / 2) / (box.w / 2), (y - box.y - box.h / 2) / (box.h / 2)));
+      if (off.every((v) => Math.abs(v - 1) < 0.04) && Math.abs(box.w - box.h) < 2) return say(hi ? `गोल, ${middle}, ${cm(box.w)} ${unit} चौड़ा` : `round, ${middle}, ${cm(box.w)} ${unit} across`);
+      const shape = off.every((v) => Math.abs(v - 1) < 0.04) ? (hi ? 'अंडाकार' : 'oval') : off.every((v) => v > 0.7) && points.length > 20 ? (hi ? 'लहरदार गोल घेरा' : 'wavy round outline') : (hi ? 'टेढ़ा-मेढ़ा घेरा' : 'closed outline');
+      return say(hi ? `${shape}, ${middle}, ${cm(box.w)} ${unit} चौड़ा, ${cm(box.h)} ${unit} ऊँचा` : `${shape}, ${middle}, ${cm(box.w)} ${unit} wide, ${cm(box.h)} ${unit} high`);
+    }
+    const at = points.map((p) => place(sheet, p, lang)).filter((v, i, all) => v !== all[i - 1]);
+    const ends = [place(sheet, from, lang), place(sheet, to, lang)];
+    if (points.length > 8) {
+      const turns = points.slice(2).map((p, i) => Math.sign((points[i + 1][0] - points[i][0]) * (p[1] - points[i + 1][1]) - (points[i + 1][1] - points[i][1]) * (p[0] - points[i + 1][0]))).filter(Boolean);
+      const waves = turns.filter((t, i) => i && t !== turns[i - 1]).length > 2;
+      const how = waves ? (hi ? 'लहरदार' : 'wavy') : (hi ? 'मुड़ती हुई' : 'bending');
+      return say(hi ? `${how}, ${ends[0]} से ${ends[1]} तक, ${length} ${unit}` : `${how}, from ${ends[0]} to ${ends[1]}, ${length} ${unit}`);
+    }
+    if (at.length === 1) return say(`${at[0]}, ${going(from, to, lang)}, ${length} ${unit}`);
+    if (points.length === 2 && ends[0] === ends[1]) return say(`${ends[0]}, ${going(from, to, lang)}, ${length} ${unit}`);
+    let way = at.length > 2
       ? (hi ? `${at[0]} से ${at.slice(1, -1).join(', ')} होकर ${at[at.length - 1]} तक` : `from ${at[0]} by way of ${at.slice(1, -1).join(', ')} to ${at[at.length - 1]}`)
       : (hi ? `${at[0]} से ${at[1]} तक` : `from ${at[0]} to ${at[1]}`);
-    return { id: l.id, text: `${name}: ${way}, ${cm(long)} ${hi ? 'सेमी' : 'cm'}${stop}` };
+    if (way.length > 80) way = hi ? `${middle}, ${points.length - (closed ? 1 : 0)} कोनों वाली आकृति, ${cm(box.w)} ${unit} चौड़ी` : `${middle}, a shape with ${points.length - (closed ? 1 : 0)} corners, ${cm(box.w)} ${unit} wide`;
+    return say(`${way}, ${length} ${unit}`);
   });
 }
 
@@ -67,6 +102,9 @@ export function messages(sheet: LaidOut, lang: Lang): Message[] {
   for (const c of tooClose(sheet.lines).slice(0, 3)) out.push({ about: `line:${c.second}`, decide: true, text: t(`${name(c.first)} और ${name(c.second)} के बीच सिर्फ़ ${c.mm} मिमी है। उँगली को ये एक लगेंगी। एक को दूर खिसकाइए, या छुआ दीजिए।`, `Only ${c.mm} mm between ${name(c.first)} and ${name(c.second)}. A finger will take them for one. Move one away, or let them touch.`) });
   if (sheet.placed.length > RULES.maxLabels) out.push({ decide: true, text: t(`पन्ने पर ${RULES.maxLabels} से ज़्यादा नाम हैं। कम नाम जल्दी पढ़े जाते हैं।`, `There are more than ${RULES.maxLabels} names on the sheet. Fewer are read sooner.`) });
   for (const k of sheet.key.filter((k) => k.onSheet)) out.push({ about: `label:${k.id}`, text: t(`“${k.text}” के लिए जगह कम थी: पन्ने पर “${k.sign}” है, पूरा शब्द कुंजी में।`, `“${k.text}” did not fit: the sheet says “${k.sign}” and the key has the whole word.`) });
+  if (sheet.asks?.includes('flat')) out.push({ decide: true, text: t('तीसरा कोना आधार के इतने पास था कि ऊँचाई महसूस नहीं होती। हमने उसे दूर रखा है; कोना बदलकर देखिए।', 'The third corner was too near the base for the height to be felt. We drew it further out; try another corner.') });
+  if (sheet.asks?.includes('outside')) out.push({ text: t('ऊँचाई त्रिभुज के बाहर पड़ती है, इसलिए आधार को टूटी रेखा से आगे बढ़ाया है।', 'The height falls outside the triangle, so the base is carried on with a dashed line.') });
+  for (const [a, b] of (sheet.apart ?? []).slice(0, 3)) out.push({ decide: true, text: t(`${a.hi} और ${b.hi} पहले मिलती थीं, अब नहीं। दूसरी को भी उतना ही खिसकाइए, या पहली को लौटाइए।`, `${a.en} and ${b.en} no longer meet. Move the other one the same way, or move this one back.`) });
   if (sheet.lines.some((l) => l.dashed)) out.push({ about: `line:${sheet.lines.find((l) => l.dashed)!.id}`, text: t('टूटी रेखा के टुकड़ों के बीच इतनी जगह है कि उँगली उसे पूरी रेखा से अलग पहचाने।', 'The gaps in the dashed line are wide enough for a finger to tell it from a whole one.') });
   if (sheet.lines.some((l) => l.id === 'right-angle')) out.push({ about: 'line:right-angle', text: t(`समकोण का निशान ${RULES.markSide} मिमी का है, ताकि उँगली का सिरा उसमें जा सके।`, `The right-angle mark is ${RULES.markSide} mm, so that a fingertip fits in.`) });
   out.push({ text: t('हर शब्द के चारों ओर कम से कम 3 मिमी खाली जगह है। ऊपर का बायाँ कोना कटा है, ताकि पता रहे कि ऊपर किधर है।', 'Every word has at least 3 mm of free space. The top left corner is cut off, so hands know which way is up.') });

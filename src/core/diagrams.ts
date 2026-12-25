@@ -25,7 +25,7 @@ export interface Diagram {
 }
 
 function sheet(lang: Lang, lines: Line[], words: [string, Name, string, string, Point, Label['side']?][]): Sheet {
-  return { w: W, h: H, lines, labels: words.map(([id, name, hi, en, at, side]) => ({ id, name, text: lang === 'hi' ? hi : en, at, side })) };
+  return { w: W, h: H, lang, lines, labels: words.map(([id, name, hi, en, at, side]) => ({ id, name, text: lang === 'hi' ? hi : en, at, side })) };
 }
 
 export const DIAGRAMS: Diagram[] = [
@@ -143,9 +143,9 @@ export const DIAGRAMS: Diagram[] = [
       line('chloroplast', n('हरितलवक', 'chloroplast'), round(85, 32, 13, 8)),
     ], [
       ['wall', n('भित्ति', 'wall'), 'भित्ति', 'wall', [118, 14], 'right'],
-      ['nucleus', n('केंद्रक', 'nucleus'), 'के', 'n', [42, 38]],
-      ['vacuole', n('रिक्तिका', 'vacuole'), 'रि', 'v', [72, 66]],
-      ['chloroplast', n('हरितलवक', 'chloroplast'), 'ह', 'c', [85, 46]],
+      ['nucleus', n('केंद्रक', 'nucleus'), 'केंद्रक', 'nucleus', [42, 38]],
+      ['vacuole', n('रिक्तिका', 'vacuole'), 'रिक्तिका', 'vacuole', [72, 66]],
+      ['chloroplast', n('हरितलवक', 'chloroplast'), 'हरितलवक', 'chloroplast', [85, 46]],
     ]),
   },
   {
@@ -153,14 +153,17 @@ export const DIAGRAMS: Diagram[] = [
     make: (lang) => sheet(lang, [
       line('eyeball', n('नेत्रगोलक', 'eyeball'), round(86, 54, 36)),
       line('lens', n('लेंस', 'lens'), round(62, 54, 6, 15)),
-      ...arrow('ray-top', n('ऊपर की किरण', 'upper ray'), [12, 40], [46, 40]),
-      ...arrow('ray-low', n('नीचे की किरण', 'lower ray'), [12, 68], [46, 68]),
+      // Each ray goes on through the lens, bends there, and both meet on the back wall.
+      line('ray-top', n('ऊपर की किरण', 'upper ray'), [[12, 40], [62, 40], [119, 54]], 'quiet'),
+      head('ray-top-head', n('ऊपर की किरण', 'upper ray'), [12, 40], [38, 40]),
+      line('ray-low', n('नीचे की किरण', 'lower ray'), [[12, 68], [62, 68], [119, 54]], 'quiet'),
+      head('ray-low-head', n('नीचे की किरण', 'lower ray'), [12, 68], [38, 68]),
       line('nerve', n('तंत्रिका', 'nerve'), [[122, 54], [140, 62]]),
     ], [
       ['lens', n('लेंस', 'lens'), 'लेंस', 'lens', [68, 40], 'right'],
-      ['retina', n('रेटिना', 'retina'), 'रेटिना', 'retina', [110, 54], 'left'],
-      ['light', n('प्रकाश', 'light'), 'किरण', 'ray', [24, 40], 'above'],
-      ['nerve', n('तंत्रिका', 'nerve'), 'तं', 'on', [136, 64], 'below'],
+      ['retina', n('रेटिना', 'retina'), 'रेटिना', 'retina', [116, 72], 'left'],
+      ['light', n('किरण', 'ray'), 'किरण', 'ray', [24, 40], 'above'],
+      ['nerve', n('तंत्रिका', 'nerve'), 'तंत्रिका', 'nerve', [136, 64], 'below'],
     ]),
   },
   {
@@ -190,7 +193,7 @@ export const DIAGRAMS: Diagram[] = [
       ['hill', n('पहाड़ी', 'hill'), 'पहाड़ी', 'hill', [56, 58], 'below'],
       ['river', n('नदी', 'river'), 'नदी', 'river', [84, 66], 'left'],
       ['town', n('शहर', 'town'), 'शहर', 'town', [108, 38], 'above'],
-      ['sea', n('समुद्र', 'sea'), 'सागर', 'sea', [134, 92]],
+      ['sea', n('समुद्र', 'sea'), 'समुद्र', 'sea', [134, 92]],
     ]),
   },
 ];

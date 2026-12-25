@@ -7,6 +7,11 @@ const VOWEL: Record<string, number[]> = { अ: [1], आ: [345], इ: [24], ई: 
 const SIGN: Record<string, number[]> = { 'ा': [345], 'ि': [24], 'ी': [35], 'ु': [136], 'ू': [1256], 'ृ': [5, 1235], 'े': [15], 'ै': [34], 'ॉ': [1346], 'ो': [135], 'ौ': [246], 'ँ': [3], 'ं': [56], 'ः': [6] };
 const LATIN = [1, 12, 14, 145, 15, 124, 1245, 125, 24, 245, 13, 123, 134, 1345, 135, 1234, 12345, 1235, 234, 2345, 136, 1236, 2456, 1346, 13456, 1356];
 const PUNCT: Record<string, number> = { ' ': 0, '-': 36, ',': 2, '.': 256, '।': 256, '?': 236, ':': 25 };
+/** Signs, as liblouis writes them in each language: [after a number or letter as much as alone]. */
+const SIGNS: Record<'hi' | 'en', Record<string, number[]>> = {
+  hi: { '(': [2356], ')': [2356], '+': [4, 346], '=': [46, 13], '%': [4, 25, 1234], '°': [56, 145, 1245], '/': [456, 34] },
+  en: { '(': [5, 126], ')': [5, 345], '+': [5, 235], '=': [5, 2356], '%': [46, 356], '°': [45, 245], "'": [3], '/': [456, 34] },
+};
 const NUMBER = 3456, NUKTA = '\u093c', HALANT = '\u094d';
 
 export interface Braille {
@@ -17,15 +22,24 @@ export interface Braille {
   reads: number[];
 }
 
-export function toBraille(text: string): Braille {
+/** Which braille a text is in, when nobody says: Devanagari letters mean Bharati braille. */
+export const langOf = (text: string): 'hi' | 'en' => (/[\u0900-\u097f]/.test(text) ? 'hi' : 'en');
+
+export function toBraille(text: string, lang: 'hi' | 'en' = langOf(text)): Braille {
   const s = [...text.normalize('NFD').replace(/[\u200c\u200d]/g, '')];
   const cells: number[] = [], unknown: string[] = [], reads: number[] = [];
   let i = 0;
   const put = (...n: number[]) => { for (const x of n) { cells.push(d(x)); reads.push(i + 1); } };
   let number = false;
+  const digitOf = (c = '') => (/[0-9]/.test(c) ? Number(c) : /[०-९]/.test(c) ? c.charCodeAt(0) - 0x966 : -1);
   for (; i < s.length; i++) {
     const c = s[i];
-    const digit = /[0-9]/.test(c) ? Number(c) : /[०-९]/.test(c) ? c.charCodeAt(0) - 0x966 : -1;
+    const digit = digitOf(c);
+    // A point or a comma between two digits is part of the number, which goes on without a new number sign.
+    if (number && digitOf(s[i + 1]) >= 0 && (c === '.' || c === ',' || (c === '/' && lang === 'hi') || (c === ':' && lang === 'hi'))) {
+      put(c === ',' ? 2 : c === '/' ? 34 : c === ':' ? 25 : lang === 'hi' ? 46 : 256);
+      continue;
+    }
     if (digit >= 0) {
       if (!number) put(NUMBER);
       number = true;
@@ -51,7 +65,8 @@ export function toBraille(text: string): Braille {
       if (capital(i)) { if (!capital(i - 1)) put(6, ...(capital(i + 1) ? [6] : [])); }
       else if (afterNumber && lower < 10) put(56);
       put(LATIN[lower]);
-    } else if (c in PUNCT) put(PUNCT[c]);
+    } else if (c in SIGNS[lang]) put(...SIGNS[lang][c]);
+    else if (c in PUNCT) put(PUNCT[c]);
     else unknown.push(c);
   }
   return { cells, unknown, reads };
@@ -66,8 +81,8 @@ const PREFIX = new Set([d(4), d(5), d(6), d(56), d(3456)]);
  * Short signs for a word that has no room, taken from its own first cells: श for शीर्षलंब needs no learning.
  * Shortest first.
  */
-export function signs(text: string): { cells: number[]; letters: string }[] {
-  const { cells, reads } = toBraille(text);
+export function signs(text: string, lang: 'hi' | 'en' = langOf(text)): { cells: number[]; letters: string }[] {
+  const { cells, reads } = toBraille(text, lang);
   const letters = [...text.normalize('NFD')];
   const out: { cells: number[]; letters: string }[] = [];
   for (let n = 1; n < cells.length && out.length < 4; n++) {
