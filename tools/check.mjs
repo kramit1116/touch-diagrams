@@ -17,8 +17,14 @@ const expect = (ok, what) => { if (!ok) problems.push(what); };
 const browser = await chromium.launch();
 const axe = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 
-async function open(width, height, lang) {
-  const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
+/** Choose a diagram by its little drawing, and see the change open (for what lies under it). */
+const choose = (page, id) => page.click(`#choose label:has(input[value="${id}"])`);
+const unfold = (page) => page.evaluate(() => { const d = document.querySelector('#changing'); d.open = true; });
+
+/** `first` is a first visit; otherwise the right angle has been found before. */
+async function open(width, height, lang, first = false, more = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true, ...more });
+  if (!first) await context.addInitScript(() => localStorage.setItem('tried', '1'));
   if (lang) await context.addInitScript((l) => localStorage.setItem('lang', l), lang);
   const page = await context.newPage();
   page.on('pageerror', (e) => problems.push(`script error: ${e.message} ${(e.stack ?? '').split('\n').slice(0, 4).join(' | ')}`));
@@ -40,7 +46,7 @@ try {
       const v = await page.evaluate(async () => (await window.axe.run()).violations.map((x) => `${x.id} ${x.nodes.length} ${x.nodes[0].target}`));
       out[`axe_${name}_${lang}`] = v.length;
       v.forEach((x) => problems.push(`axe ${name} ${lang}: ${x}`));
-      const small = await page.evaluate(() => [...document.querySelectorAll('button, input:not([type=checkbox]), .check')].filter((e) => e.getBoundingClientRect().height < 47.5).map((e) => e.outerHTML.slice(0, 60)));
+      const small = await page.evaluate(() => [...document.querySelectorAll('button, input:not([type=checkbox]), .check')].filter((e) => (e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().height < 47.5)).map((e) => e.outerHTML.slice(0, 60)));
       expect(small.length === 0, `small targets: ${small}`);
       // Under one finger, after a short wander.
       await page.click('#finger');
@@ -69,6 +75,7 @@ try {
     const said = await page.locator('#status-line').textContent();
     out.said_after_typing = said;
     expect(said.includes('लंब') || said.includes('ऊँचाई'), `nothing said after typing: ${said}`);
+    await unfold(page);
     const list = await page.locator('#list li').allTextContents();
     out.description = list;
     expect(list.length === 4 && list[0].includes('आधार') && list[0].includes('11 सेमी'), `the list: ${list}`);
@@ -102,6 +109,7 @@ try {
     await page.keyboard.press('Escape');
     expect((await focused()).id === 'eye', 'Esc does not leave the sheet');
     // A narrow corner is asked about, in words, with a way there.
+    await unfold(page);
     const third = page.locator('[data-corner="2"]');
     await third.nth(0).fill('128'); await third.nth(0).press('Tab');
     await third.nth(1).fill('66'); await third.nth(1).press('Tab');
@@ -116,13 +124,14 @@ try {
   // Every diagram, to be looked at, and editing one by keys.
   {
     const { context, page } = await open(1100, 800, 'hi');
-    const ids = await page.locator('#choose option').evaluateAll((o) => o.map((x) => x.value));
+    const ids = await page.locator('#choose input').evaluateAll((o) => o.map((x) => x.value));
     out.diagrams = ids.length;
     for (const id of ids) {
-      await page.selectOption('#choose', id);
+      await choose(page, id);
       await page.locator('#c').screenshot({ path: `shots/diagram-${id}.png` });
     }
-    await page.selectOption('#choose', 'circle');
+    await choose(page, 'circle');
+    await unfold(page);
     const before = await page.locator('#list li').count();
     await page.locator('#add').focus(); await page.keyboard.press('Enter');
     expect(await page.locator('#list li').count() === before + 1, 'adding does nothing');
@@ -130,7 +139,7 @@ try {
     await page.locator('[data-remove="new-1"]').focus(); await page.keyboard.press('Enter');
     expect(await page.locator('#list li').count() === before, 'removing does nothing');
     await page.reload();
-    expect(await page.locator('#choose').inputValue() === 'circle', 'the sheet is not kept');
+    expect(await page.locator('#choose input:checked').inputValue() === 'circle', 'the sheet is not kept');
     await page.addScriptTag({ content: axe });
     const v = await page.evaluate(async () => (await window.axe.run()).violations.map((x) => `${x.id} ${x.nodes.length} ${x.nodes[0].target}`));
     v.forEach((x) => problems.push(`axe circle: ${x}`));
@@ -144,7 +153,7 @@ try {
     await context.setOffline(true);
     await page.reload();
     out.offline = await page.locator('#list li').count() > 0;
-    await page.selectOption('#choose', 'eye');
+    await choose(page, 'eye');
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.locator('#make-stl').click()]);
     out.offline_file = readFileSync(await download.path()).length;
     expect(out.offline && out.offline_file > 1000, 'does not work offline');
@@ -155,8 +164,8 @@ try {
   {
     const { context, page } = await open(1100, 800, 'hi');
     await page.fill('#label-base', 'भुजा');
-    await page.selectOption('#choose', 'circle');
-    await page.selectOption('#choose', 'triangle');
+    await choose(page, 'circle');
+    await choose(page, 'triangle');
     expect(await page.inputValue('#label-base') === 'भुजा', 'the name was lost by looking at another diagram');
     await page.click('#undo-all');
     expect(await page.inputValue('#label-base') === 'आधार', 'start again does not');
@@ -173,19 +182,21 @@ try {
     expect(await page.inputValue('#label-top') === 'शीर्ष', 'tabbing on through the names loses the step back');
     expect(await page.isDisabled('#undo'), 'undo is offered when there is nothing to undo');
     // A corner typed and not left does not travel into the next diagram.
+    await unfold(page);
     await page.locator('[data-corner="2"]').first().fill('100');
     const thrown = [];
     page.on('pageerror', (e) => thrown.push(e.message));
-    await page.evaluate(() => { const c = document.querySelector('#choose'); c.value = 'circle'; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.evaluate(() => { const c = document.querySelector('#choose input[value="circle"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForTimeout(100);
-    await page.selectOption('#choose', 'triangle');
+    await choose(page, 'triangle');
     expect(thrown.length === 0, `a field being replaced still acted: ${thrown.join('; ')}`);
+    await unfold(page);
     await page.locator('#add').click();
     await page.waitForTimeout(100);
     out.said_after_adding = await page.locator('#status-line').textContent();
     expect(out.said_after_adding.length > 5, 'nothing said after adding');
     // A sign on the sheet brings a second plate with its word.
-    await page.selectOption('#choose', 'cell');
+    await choose(page, 'cell');
     const files = [];
     page.on('download', (d) => files.push(d.suggestedFilename()));
     await page.click('#make-stl');
@@ -196,6 +207,86 @@ try {
       const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.click(`#make-${what}`)]);
       await d.saveAs(`out/${d.suggestedFilename()}`);
     }
+    await context.close();
+  }
+
+  // A letter typed and deleted again does not use up the step back.
+  {
+    const { context, page } = await open(1100, 800, 'hi');
+    await page.locator('[data-remove="label:height"]').click();
+    await page.locator('#label-top').focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type('x');
+    await page.keyboard.press('Backspace');
+    await page.click('#undo');
+    expect(await page.locator('#label-height').count() === 1, 'a letter typed and deleted loses the step back');
+    await page.click('#undo-all');
+    expect(!(await page.locator('#status-line').textContent()).includes('पास में'), 'undo is promised when there is none');
+    // A field and its braille light up together.
+    await page.locator('#label-base').focus();
+    expect(await page.locator('.field.lit label').getAttribute('for') === 'label-base', 'the field is not lit');
+    await page.locator('.stage').screenshot({ path: 'shots/lit.png' });
+    await context.close();
+  }
+
+  // The first visit: the book's drawing in the dark, then ours, and the right angle is said when the finger rests on it.
+  for (const lang of ['hi', 'en']) {
+    const { context, page } = await open(390, 844, lang, true);
+    const pressed = (id) => page.locator(`#${id}`).getAttribute('aria-pressed');
+    expect(await pressed('finger') === 'true' && await pressed('book') === 'true', 'the first visit does not begin with the book in the dark');
+    await page.screenshot({ path: `shots/first-${lang}.png` });
+    let box = await page.locator('#c').boundingBox();
+    const at = (x, y) => [box.x + (x / 150) * box.width, box.y + (y / 108) * box.height];
+    for (let i = 0; i <= 20; i++) await page.mouse.move(...at(30 + 2 * i, 60 + i));
+    await page.screenshot({ path: `shots/first-${lang}-book.png` });
+    await page.click('#q-ours');
+    box = await page.locator('#c').boundingBox();
+    expect(await pressed('ours') === 'true', '"now ours" does not show ours');
+    // The mark stands at the foot of the height: (58, 82), 9 mm to the right and up.
+    await page.mouse.move(...at(40, 82));
+    await page.mouse.move(...at(62.5, 77.5));
+    await page.waitForFunction(() => document.querySelector('#quest').classList.contains('found'), null, { timeout: 5000 }).catch(() => problems.push('the right angle is never said'));
+    out[`found_${lang}`] = await page.locator('#quest-say').textContent();
+    expect(await page.locator('#pair').isVisible(), 'the two are not shown side by side');
+    await page.screenshot({ path: `shots/first-${lang}-found.png` });
+    await page.locator('#pair').screenshot({ path: `shots/first-${lang}-pair.png` });
+    await page.addScriptTag({ content: axe });
+    const v = await page.evaluate(async () => (await window.axe.run()).violations.map((x) => `${x.id} ${x.nodes.length} ${x.nodes[0].target}`));
+    v.forEach((x) => problems.push(`axe found ${lang}: ${x}`));
+    await page.reload();
+    expect(await pressed('eye') === 'true' && await page.locator('#quest').isHidden(), 'the search is asked for again');
+    await context.close();
+  }
+
+  // Under a real fingertip the spot of light is above the finger, not beneath it.
+  {
+    const { context, page } = await open(390, 844, 'hi', false, { hasTouch: true, isMobile: true });
+    await page.click('#finger');
+    await page.locator('#c').scrollIntoViewIfNeeded();
+    const box = await page.locator('#c').boundingBox();
+    const cdp = await context.newCDPSession(page);
+    const x = box.x + box.width * 0.4;
+    const touchAt = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y: box.y + box.height * y }] });
+    // Is the sheet lit at this height in the column under the finger? Only raised things show in the light.
+    const litAt = (y) => page.evaluate((at) => {
+      const c = document.querySelector('#c'), d = c.getContext('2d').getImageData(Math.round(c.width * 0.4) - 1, Math.round(c.height * at) - 6, 1, 12).data;
+      return Array.from({ length: 12 }, (_, i) => d[i * 4] + d[i * 4 + 1]).some((v) => v > 150);
+    }, y);
+    // The base of the triangle lies 82 mm down a sheet of 102: the finger goes a thumb's width below it.
+    const base = 82 / 108;
+    await touchAt('touchStart', 0.7);
+    await touchAt('touchMove', base + 70 / box.height);
+    await page.waitForTimeout(700);
+    out.touch_spot_on_base = await litAt(base);
+    expect(out.touch_spot_on_base, 'the base is not lit above the finger');
+    // Sliding on below the sheet still moves the spot, so the bottom edge can be reached.
+    await touchAt('touchMove', 0.9);
+    await touchAt('touchMove', 1.25);
+    await page.waitForTimeout(100);
+    await page.locator('.stage').screenshot({ path: 'shots/touch-lifted.png' });
+    // The rim of the spot, one finger-radius above its middle.
+    expect(await litAt(1.25 - 70 / box.height - 6.5 / 108), 'the bottom edge cannot be reached');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await context.close();
   }
 

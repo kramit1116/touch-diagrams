@@ -17,7 +17,8 @@ import { solid, stl } from '../core/solid';
 import { asPrinted } from '../core/templates';
 import { testSheet } from '../core/testsheet';
 import { together } from '../core/together';
-import { describe, messages, place, things, under, type Lang } from '../core/words';
+import { called, describe, messages, place, things, under, type Lang } from '../core/words';
+import { handDrawing, preview, thumbnail } from './pictures';
 import { printed as print } from './print';
 import { noiseVoice } from './sound';
 import { say, type Key } from './strings';
@@ -28,7 +29,20 @@ const t = (k: Key) => say(lang, k);
 
 // What the teacher has said. Everything else follows from it, and it is kept on this computer.
 let edits: Edits = (() => { try { return readEdits(localStorage.getItem('sheet') ?? ''); } catch { return fresh(); } })();
-let touch = false, printed = false, sounds = false, open = '';
+let touch = false, printed = false, sounds = false, open = '', changing = false;
+
+// The first visit starts with the fingers: the book's drawing in the dark, then ours, and one thing to find.
+let quest = localStorage.getItem('tried') !== '1' && edits.diagram === 'triangle';
+if (quest) { touch = true; printed = true; }
+/** Whether each drawing has been under the finger, how long it has rested on the right angle, and whether it was found. */
+const felt2 = { ours: false, book: false };
+let resting = 0, found = false;
+/** Where a real fingertip is, in mm, when the spot of light is held above it. */
+let contact: Point | null = null;
+/** How far above a finger the spot is shown, in pixels of the screen: a thumb's width. */
+const LIFT = 70;
+/** The name whose field or whose braille is being looked at: both light up. */
+let lit = '';
 
 const sheetNow = (): Sheet => apply(edits, lang);
 const keep = () => {
@@ -40,13 +54,16 @@ const kept = (diagram: string): Edits => { try { return readEdits(localStorage.g
 
 /** One step back: the sheet as it was before the last thing done to it. */
 let before: Edits | null = null;
-/** The field being typed in: the step back is taken at its first letter, and not again for each one. */
-let typingIn: string | null = null;
+/**
+ * The field being typed in: what the sheet was at its first letter, and the step back there was before that. Letters
+ * typed and deleted again leave the older step as it was.
+ */
+let typing: { id: string; was: Edits; older: Edits | null } | null = null;
 const same = (a: Edits, b: Edits) => JSON.stringify(apply(a, lang)) === JSON.stringify(apply(b, lang));
 const canUndo = () => !!before && before.diagram === edits.diagram && !same(before, edits);
 const offerUndo = () => { const u = document.querySelector<HTMLButtonElement>('#undo'); if (u) u.disabled = !canUndo(); };
 /** After something was done: `was` becomes the step back, unless nothing came of it. */
-const keepStep = (was: Edits) => { if (same(was, edits)) return; before = was; typingIn = null; offerUndo(); };
+const keepStep = (was: Edits) => { if (same(was, edits)) return; before = was; typing = null; offerUndo(); };
 
 interface View { sheet: LaidOut; readonly feel: Float32Array; look: HTMLCanvasElement; readonly dark: HTMLCanvasElement; f: Field }
 
@@ -101,7 +118,7 @@ function draw() {
   const v = view();
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!touch) { ctx.drawImage(v.look, 0, 0); cutCorner(); return; }
+  if (!touch) { ctx.drawImage(v.look, 0, 0); outline(); cutCorner(); return; }
   // Only what is under the finger, and a trail that fades.
   ctx.drawImage(trail, 0, 0);
   tip(ctx);
@@ -110,8 +127,39 @@ function draw() {
   ctx.globalCompositeOperation = 'destination-over';
   ctx.fillStyle = '#171c13';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (contact) {
+    // The finger itself, and a thread to the spot it feels with.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = '#f2c69599'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(contact[0] / RES, contact[1] / RES, 2.6 / RES, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(contact[0] / RES, (contact[1] - 2.6) / RES); ctx.lineTo(finger[0] / RES, (finger[1] + 6.5) / RES); ctx.stroke();
+    // A rim round the spot, so that it is seen over bare sheet too.
+    ctx.beginPath(); ctx.arc(finger[0] / RES, finger[1] / RES, 6.5 / RES, 0, 7); ctx.stroke();
+  }
   if (keyboard) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#f2c695'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(finger[0] / RES, finger[1] / RES, 6.5 / RES, 0, 7); ctx.stroke(); }
   cutCorner();
+}
+
+/** Round the braille of the name being looked at, and along the line it names. */
+function outline() {
+  if (!lit || printed) return;
+  const s = ours.sheet, p = s.placed.find((q) => q.id === lit), label = s.labels.find((l) => l.id === lit);
+  ctx.strokeStyle = '#b4461f'; ctx.lineWidth = 2.5; ctx.lineCap = ctx.lineJoin = 'round';
+  for (const line of s.lines.filter((l) => label?.of && (l.id === label.of || l.partOf === label.of))) {
+    ctx.beginPath();
+    line.pts.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x / RES, y / RES));
+    ctx.stroke();
+  }
+  if (!p) return;
+  ctx.lineWidth = 4;
+  ctx.strokeRect((p.box.x0 - 1.5) / RES, (p.box.y0 - 1.5) / RES, (p.box.x1 - p.box.x0 + 3) / RES, (p.box.y1 - p.box.y0 + 3) / RES);
+}
+
+function light(id: string) {
+  if (lit === id) return;
+  lit = id;
+  app.querySelectorAll<HTMLElement>('.field').forEach((f) => f.classList.toggle('lit', f.dataset.of === id));
+  draw();
 }
 
 /** The top left corner is cut off on the sheet, so it is cut off here too. */
@@ -138,11 +186,81 @@ function move(x: number, y: number, byKey = false) {
   else { tc.globalAlpha = 0.5; tip(tc); }
   finger = [x, y];
   keyboard = byKey;
+  if (byKey) contact = null;
+  if (touch) { felt2[printed ? 'book' : 'ours'] = true; sideBySide(); }
   // With the eye closed to the page, what is under the finger is not given away.
   if (byKey || !touch) announce(under(s, finger, lang) || t('nothing'));
 }
 
+/** Resting on the right angle of our sheet for a moment: it is said, once. */
+function seek(passed: number) {
+  if (found || !touch || printed || edits.diagram !== 'triangle') return;
+  const mark = ours.sheet.lines.find((l) => l.id === 'right-angle');
+  if (!mark) return;
+  const [a, , b] = mark.pts;
+  if (Math.hypot(finger[0] - (a[0] + b[0]) / 2, finger[1] - (a[1] + b[1]) / 2) > 7) { resting = 0; return; }
+  if (!felt2.ours) return;
+  resting += Math.min(passed, 100);
+  if (resting < 800) return;
+  found = true;
+  localStorage.setItem('tried', '1');
+  showQuest();
+}
+
+/** The one thing to do at the start, and what is said when it is done. */
+function showQuest() {
+  const el = $('#quest');
+  el.hidden = edits.diagram !== 'triangle' || !(quest || found);
+  const say2 = $('#quest-say');
+  const text = found ? t('found') : `${t('find')} ${t(printed ? 'findBook' : 'findOurs')}`;
+  if (say2.textContent !== text) say2.textContent = text;
+  el.classList.toggle('found', found);
+  $('#q-ours').hidden = found || !printed;
+  $('#q-eye').hidden = found;
+  $('#q-names').hidden = !found;
+}
+
+/** Both drawings, whole and in the dark, once both have been felt. */
+function sideBySide() {
+  const el = $('#pair');
+  const show = edits.diagram === 'triangle' && felt2.ours && felt2.book;
+  if (!show) { el.hidden = true; return; }
+  if (!el.hidden) return;
+  el.hidden = false;
+  paintPair();
+}
+
+function paintPair() {
+  for (const [id, v] of [['#pair-book', book], ['#pair-ours', ours]] as const) {
+    const c = $<HTMLCanvasElement>(id);
+    c.width = v.f.W; c.height = v.f.H;
+    const x = c.getContext('2d')!, k = 8.5 / RES;
+    x.drawImage(v.dark, 0, 0);
+    x.globalCompositeOperation = 'destination-out';
+    x.beginPath(); x.moveTo(0, 0); x.lineTo(k, 0); x.lineTo(0, k); x.fill();
+  }
+}
+
+/** The small pictures beside each way of making it. Worked out only when they are on the screen, after a pause. */
+let previewsSeen = false, previewsOld = true, previewWait = 0;
+function previews() {
+  previewsOld = true;
+  clearTimeout(previewWait);
+  if (!previewsSeen) return;
+  previewWait = window.setTimeout(async () => {
+    await document.fonts.load('20px "Anek Devanagari"', 'क a');
+    if (!previewsOld || waiting) return;
+    previewsOld = false;
+    const plate = $<HTMLCanvasElement>('#see-stl');
+    plate.width = ours.f.W; plate.height = ours.f.H;
+    plate.getContext('2d')!.drawImage(ours.look, 0, 0);
+    preview($<HTMLCanvasElement>('#see-cone'), conePaper(layout(sheetNow(), RULES.cone), lang, print));
+    preview($<HTMLCanvasElement>('#see-swell'), swellPaper(ours.sheet, lang, print));
+  }, 500);
+}
+
 function frame(now: number) {
+  seek(now - last);
   if (touch) {
     if (!calm.matches) {
       tc.globalCompositeOperation = 'destination-out'; tc.globalAlpha = 1;
@@ -212,6 +330,8 @@ function update() {
       ? `<div class="row"><button type="button" data-move="${d.id}:-4:0">${t('left')}</button><button type="button" data-move="${d.id}:4:0">${t('right')}</button><button type="button" data-move="${d.id}:0:-4">${t('up')}</button><button type="button" data-move="${d.id}:0:4">${t('downWards')}</button><button type="button" data-remove="${d.id}">${t('remove')}</button></div>` : ''}</li>`;
   }).join('');
   $('#messages').innerHTML = messages(s, lang).map((m, i) => `<li class="${m.decide ? 'decide' : ''}"><span id="m${i}">${esc(m.text)}</span>${m.about ? ` <button type="button" data-about="${m.about}" aria-describedby="m${i}">${t('go')}</button>` : ''}</li>`).join('');
+  if (!$('#pair').hidden) paintPair();
+  previews();
   draw();
 }
 
@@ -269,7 +389,7 @@ async function make(what: string) {
         else save(`${edits.diagram}-key${what === 'paper' ? '-on-paper' : ''}.stl`, 'model/stl', stl(solid(wasm, key, what !== 'paper')));
       }
     }
-    status.textContent = t(two ? 'madeTwo' : 'made');
+    status.textContent = t(two ? 'madeTwo' : what === 'brf' ? 'madeBrf' : what === 'cone' || what.endsWith('swell') ? 'madePaper' : 'madePlate');
   } catch (e) {
     console.warn(e);
     status.textContent = t('failed');
@@ -280,30 +400,38 @@ function render() {
   // A field that is about to be replaced must not act again as it goes.
   clearTimeout(waiting);
   waiting = 0;
-  typingIn = null;
+  typing = null;
+  contact = null;
+  lit = '';
   app.querySelectorAll('input').forEach((i) => { i.onfocus = i.oninput = i.onchange = null; });
   document.documentElement.lang = lang;
   const names = sheetNow().labels;
   const corners = edits.corners, tri = edits.diagram === 'triangle';
+  const way = ([id, name, help, buttons]: readonly [string, Key, Key, readonly Key[]]) => `<h3>${t(name)}</h3><p>${t(help)}</p><div class="seen"><canvas id="see-${id}" class="preview ${id === 'stl' ? 'plate' : 'paper'}" role="img" aria-label="${t(id === 'stl' ? 'platePreview' : 'sheetPreview')}: ${t(name)}"></canvas>${id === 'cone' ? handDrawing(t('handDrawing')) : ''}</div><div class="row">${buttons.map((b) => `<button type="button" data-make="${b}">${t(b)}</button>`).join('')}</div>${id === 'stl' ? `<p>${t('paperHelp')}</p>` : ''}${buttons.map((b) => `<p id="status-${b}" class="say" role="status" data-for="${id}"></p>`).join('')}`;
   app.innerHTML = `
 <header><div class="row" style="justify-content:space-between;align-items:flex-start;margin:0"><h1>${t('title')}</h1><button type="button" id="lang" lang="${lang === 'hi' ? 'en' : 'hi'}">${t('other')}</button></div><p>${t('lead')}</p></header>
 <div class="stage">
+  <div id="quest" hidden><p id="quest-say" role="status"></p><div class="row"><button type="button" id="q-ours">${t('nowOurs')}</button><button type="button" id="q-names">${t('nameIt')}</button><button type="button" id="q-eye" class="plain">${t('skipFind')}</button></div></div>
   <canvas id="c" tabindex="0" role="application" aria-label="${t('canvas')}"></canvas>
   <p id="under" class="say" aria-live="polite"></p>
   <p id="status-line" class="quiet-line" role="status"></p>
   <div class="row"><button type="button" id="eye">${t('eye')}</button><button type="button" id="finger">${t('finger')}</button><label class="check"><input type="checkbox" id="sound"> ${t('sound')}</label></div>
   <div class="row" ${tri ? '' : 'hidden'}><button type="button" id="ours">${t('ours')}</button><button type="button" id="book">${t('book')}</button></div>
-  <p id="try" style="margin-top:10px">${t(tri ? 'tryIt' : 'tryAny')}</p>
+  <section id="pair" aria-labelledby="h-pair" hidden><h2 id="h-pair">${t('pairName')}</h2><div class="pair"><figure><canvas id="pair-book" role="img" aria-label="${t('book')}"></canvas><figcaption>${t('book')}</figcaption></figure><figure><canvas id="pair-ours" role="img" aria-label="${t('ours')}"></canvas><figcaption>${t('ours')}</figcaption></figure></div></section>
+  <div id="try" style="margin-top:10px"><p>${t(tri ? 'tryIt' : 'tryAny')}</p><p class="on-touch">${t('lifted')}</p></div>
 </div>
 <div>
-  <section aria-labelledby="h-choose"><h2 id="h-choose">${t('choose')}</h2><select id="choose" aria-labelledby="h-choose">${DIAGRAMS.map((d) => `<option value="${d.id}" ${d.id === edits.diagram ? 'selected' : ''}>${esc(d.name[lang])}</option>`).join('')}</select></section>
-  <section aria-labelledby="h-names"><h2 id="h-names">${t('names')}</h2>${names.map((l) => `<div class="field"><label for="label-${l.id}">${esc(l.name[lang])}</label><input id="label-${l.id}" data-label="${l.id}" value="${esc(l.text)}" maxlength="40" autocomplete="off" aria-describedby="where-${l.id}"><button type="button" data-remove="label:${l.id}">${t('removeName')}</button><p class="dots" id="dots-${l.id}" aria-hidden="true"></p><p class="where" id="where-${l.id}"></p></div>`).join('')}</section>
+  <section aria-labelledby="h-choose"><h2 id="h-choose">${t('choose')}</h2><div id="choose" role="radiogroup" aria-labelledby="h-choose">${DIAGRAMS.map((d) => `<label class="pick"><input type="radio" name="diagram" value="${d.id}" ${d.id === edits.diagram ? 'checked' : ''}>${thumbnail(apply(fresh(d.id), lang))}<span>${esc(d.name[lang])}</span></label>`).join('')}</div></section>
+  <section aria-labelledby="h-names"><h2 id="h-names">${t('names')}</h2>${names.map((l) => `<div class="field" data-of="${l.id}"><label for="label-${l.id}">${esc(l.name[lang])}</label><div class="name-row"><input id="label-${l.id}" data-label="${l.id}" value="${esc(l.text)}" maxlength="40" autocomplete="off" aria-describedby="where-${l.id}"><button type="button" class="plain" data-remove="label:${l.id}" aria-label="${t('removeName')}: ${esc(l.name[lang])}">${t('remove')}</button></div><p class="dots" id="dots-${l.id}" aria-hidden="true"></p><p class="where" id="where-${l.id}"></p></div>`).join('')}
+    <div class="row"><button type="button" id="undo" ${canUndo() ? '' : 'disabled'}>${t('undo')}</button><button type="button" id="undo-all">${t('startAgain')}</button></div></section>
   <section aria-labelledby="h-changed"><h2 id="h-changed">${t('changed')}</h2><ul id="messages"></ul></section>
-  <section aria-labelledby="h-list"><h2 id="h-list">${t('list')}</h2><ol id="list"></ol>
+  <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2>${([['cone', 'coneName', 'coneHelp', ['cone']], ['swell', 'swellName', 'swellHelp', ['swell']], ['stl', 'printerName', 'stlHelp', ['stl', '3mf', 'paper']]] as const).map(way).join('')}<h3>${t('brfName')}</h3><p>${t('brfHelp')}</p><button type="button" data-make="brf">${t('brf')}</button><p id="status-brf" class="say" role="status"></p></section>
+  <details id="changing" ${changing ? 'open' : ''}><summary><h2 id="h-changing">${t('changeAll')}</h2></summary>
+    <section aria-labelledby="h-list"><h3 id="h-list">${t('list')}</h3><ol id="list"></ol>
     <fieldset ${tri ? '' : 'hidden'}><legend>${t('corners')}</legend><div class="corners">${corners.map((p, i) => [0, 1].map((k) => `${k === 0 ? `<span>${t('corner')} ${i + 1}</span>` : ''}<input type="number" inputmode="numeric" min="8" max="${k ? RULES.sheet.h - 8 : RULES.sheet.w - 8}" value="${p[k]}" data-corner="${i}" data-axis="${k}" aria-label="${t('corner')} ${i + 1}, ${t(k ? 'down' : 'across')}">`).join('')).join('')}</div></fieldset>
-    <fieldset><legend>${t('add')}</legend><label for="add-kind">${t('kind')}</label><select id="add-kind">${(['line', 'dashed', 'circle', 'name'] as const).map((k) => `<option value="${k}">${kindName(k, lang)}</option>`).join('')}</select><p id="add-help">${t('addHelp')}</p><div class="pairs">${[['x1', 'across', 30], ['y1', 'down', 30], ['x2', 'across2', 70], ['y2', 'down2', 30]].map(([id, key, v]) => `<label for="add-${id}">${t(key as Key)}</label><input id="add-${id}" type="number" inputmode="numeric" value="${v}">`).join('')}</div><label for="add-text">${t('nameText')}</label><input id="add-text" maxlength="40"><div class="row"><button type="button" id="add">${t('addIt')}</button><button type="button" id="undo-all">${t('startAgain')}</button><button type="button" id="undo" ${canUndo() ? '' : 'disabled'}>${t('undo')}</button></div></fieldset>
+    <fieldset><legend>${t('add')}</legend><label for="add-kind">${t('kind')}</label><select id="add-kind">${(['line', 'dashed', 'circle', 'name'] as const).map((k) => `<option value="${k}">${kindName(k, lang)}</option>`).join('')}</select><p id="add-help">${t('addHelp')}</p><div class="pairs">${[['x1', 'across', 30], ['y1', 'down', 30], ['x2', 'across2', 70], ['y2', 'down2', 30]].map(([id, key, v]) => `<label for="add-${id}">${t(key as Key)}</label><input id="add-${id}" type="number" inputmode="numeric" value="${v}">`).join('')}</div><label for="add-text">${t('nameText')}</label><input id="add-text" maxlength="40"><div class="row"><button type="button" id="add">${t('addIt')}</button></div></fieldset>
     <div class="row"><button type="button" id="save-json">${t('saveSheet')}</button><label class="check">${t('openSheet')} <input type="file" id="open-json" accept=".json,application/json"></label></div><p id="open-status" class="say" role="status"></p></section>
-  <section aria-labelledby="h-make"><h2 id="h-make">${t('make')}</h2>${([['cone', 'coneName', 'coneHelp', ['cone']], ['swell', 'swellName', 'swellHelp', ['swell']], ['stl', 'printerName', 'stlHelp', ['stl', '3mf', 'paper']]] as const).map(([id, name, help, buttons]) => `<h3>${t(name)}</h3><p>${t(help)}</p><div class="row">${buttons.map((b) => `<button type="button" data-make="${b}">${t(b)}</button>`).join('')}</div>${id === 'stl' ? `<p>${t('paperHelp')}</p>` : ''}${buttons.map((b) => `<p id="status-${b}" class="say" role="status" data-for="${id}"></p>`).join('')}`).join('')}<h3>${t('brfName')}</h3><p>${t('brfHelp')}</p><button type="button" data-make="brf">${t('brf')}</button><p id="status-brf" class="say" role="status"></p></section>
+  </details>
   <section aria-labelledby="h-together"><h2 id="h-together">${t('togetherName')}</h2><ol>${together(lang).map((x) => `<li>${esc(x)}</li>`).join('')}</ol></section>
   <section aria-labelledby="h-test"><h2 id="h-test">${t('testName')}</h2><p>${t('testHelp')}</p><div class="row"><button type="button" data-make="test-stl">${t('stl')}</button><button type="button" data-make="test-swell">${t('swell')}</button></div><p id="status-test-stl" class="say" role="status"></p><p id="status-test-swell" class="say" role="status"></p></section>
 </div>`;
@@ -316,8 +444,22 @@ function render() {
     canvas.classList.toggle('finger', touch);
     $('#try').hidden = !touch;
     tc.clearRect(0, 0, trail.width, trail.height);
+    contact = null;
+    resting = 0;
+    showQuest();
     draw();
   };
+  const endQuest = () => { quest = false; localStorage.setItem('tried', '1'); };
+  $('#q-ours').onclick = () => { printed = false; pressed(); canvas.focus(); };
+  $('#q-eye').onclick = () => { endQuest(); touch = false; printed = false; pressed(); $('#eye').focus(); };
+  $('#q-names').onclick = () => { endQuest(); touch = false; pressed(); $('#h-names + .field input, #h-names ~ div input, #undo-all').focus(); };
+  const changingBox = $<HTMLDetailsElement>('#changing');
+  changingBox.ontoggle = () => { changing = changingBox.open; };
+  previewsSeen = false;
+  previewsOld = true;
+  watcher?.disconnect();
+  watcher = new IntersectionObserver((seen) => { previewsSeen = seen.some((e) => e.isIntersecting); if (previewsSeen && previewsOld) previews(); }, { rootMargin: '300px' });
+  watcher.observe($('#h-make').parentElement!);
   $('#lang').onclick = () => { lang = lang === 'hi' ? 'en' : 'hi'; localStorage.setItem('lang', lang); render(); $('#lang').focus(); };
   $('#eye').onclick = () => { touch = false; pressed(); };
   $('#finger').onclick = () => { touch = true; announce(''); pressed(); };
@@ -327,11 +469,13 @@ function render() {
   $<HTMLInputElement>('#sound').onchange = (e) => { sounds = (e.target as HTMLInputElement).checked; if (sounds) startSound(); };
   app.querySelectorAll<HTMLButtonElement>('[data-make]').forEach((b) => { b.id = `make-${b.dataset.make}`; b.onclick = () => void make(b.dataset.make!); });
   app.querySelectorAll<HTMLInputElement>('[data-label]').forEach((input) => {
-    input.onfocus = () => { typingIn = null; };
+    const id = input.dataset.label!;
+    input.onfocus = () => { typing = null; light(id); };
+    input.onblur = () => light('');
     input.oninput = () => {
-      const id = input.dataset.label!;
-      if (typingIn !== id) { before = structuredClone(edits); typingIn = id; }
+      if (typing?.id !== id) typing = { id, was: structuredClone(edits), older: before };
       edits.words[id] = input.value;
+      before = same(typing.was, edits) ? typing.older : typing.was;
       offerUndo();
       soon(id, input.value);
     };
@@ -365,16 +509,18 @@ function render() {
       else edits.moved[id] = [(edits.moved[id]?.[0] ?? 0) + Number(x), (edits.moved[id]?.[1] ?? 0) + Number(y)];
       update(); keepStep(was); $(`[data-move="${d.move}"]`).focus();
       const line = ours.sheet.lines.find((l) => l.id === id);
-      if (line) tell(`${line.name[lang]}: ${place(ours.sheet, line.pts[Math.floor((line.pts.length - 1) / 2)], lang)}. ${newDecisions()}`);
+      if (line) tell(`${called(ours.sheet, line, lang)}: ${place(ours.sheet, line.pts[Math.floor((line.pts.length - 1) / 2)], lang)}. ${newDecisions()}`);
     } else if (d.remove) {
       const was = structuredClone(edits);
       if (edits.added.some((a) => `label:${a.id}` === d.remove || a.id === d.remove)) edits.added = edits.added.filter((a) => `label:${a.id}` !== d.remove && a.id !== d.remove);
       else edits.removed.push(d.remove);
-      keepStep(was); keep(); redraw(d.remove.startsWith('label:') ? '#h-names + .field input, #add-kind' : '#add-kind');
+      keepStep(was); keep(); redraw(d.remove.startsWith('label:') ? '#h-names + .field input, #undo-all' : '#changing summary');
       tell(`${t('removed')} ${newDecisions()}`);
     }
   };
-  $<HTMLSelectElement>('#choose').onchange = (e) => { keep(); edits = kept((e.target as HTMLSelectElement).value); printed = false; open = ''; keep(); redraw('#choose'); newDecisions(); };
+  app.querySelectorAll<HTMLInputElement>('#choose input').forEach((radio) => {
+    radio.onchange = () => { keep(); edits = kept(radio.value); printed = false; quest = false; open = ''; keep(); redraw('#choose input:checked'); newDecisions(); };
+  });
   $('#add').onclick = () => {
     const kind = $<HTMLSelectElement>('#add-kind').value as Edits['added'][number]['kind'];
     const at = ['x1', 'y1', 'x2', 'y2'].map((k) => Math.round(Number($<HTMLInputElement>(`#add-${k}`).value) || 0));
@@ -387,7 +533,7 @@ function render() {
     const said = describe(ours.sheet, lang).find((x) => x.id === `new-${n}`)?.text ?? `${kindName(kind, lang)}. `;
     tell(`${t('added')} ${said} ${newDecisions()}`);
   };
-  $('#undo-all').onclick = () => { const was = edits; edits = fresh(was.diagram); keepStep(was); open = ''; keep(); redraw('#undo-all'); tell(t('startedAgain')); };
+  $('#undo-all').onclick = () => { const was = edits; edits = fresh(was.diagram); keepStep(was); open = ''; keep(); redraw('#undo-all'); tell(canUndo() ? `${t('startedAgain')} ${t('undoBeside')}` : t('startedAgain')); };
   $('#undo').onclick = () => {
     if (!canUndo()) return;
     edits = before!; before = null; open = ''; keep(); redraw('#undo-all');
@@ -397,15 +543,27 @@ function render() {
   $<HTMLInputElement>('#open-json').onchange = async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    try { const read = readEdits(file.size < 100_000 ? await file.text() : ''); keep(); const was = kept(read.diagram); edits = read; keepStep(was); keep(); redraw('#choose'); }
+    try { const read = readEdits(file.size < 100_000 ? await file.text() : ''); keep(); const was = kept(read.diagram); edits = read; keepStep(was); keep(); redraw('#choose input:checked'); }
     catch { $('#open-status').textContent = t('notASheet'); }
   };
   $('#messages').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-about]'); if (b) goTo(b.dataset.about!); };
 
   canvas.onpointermove = canvas.onpointerdown = (e) => {
-    const r = canvas.getBoundingClientRect(), s = view().sheet;
-    move(((e.clientX - r.left) / r.width) * s.w, ((e.clientY - r.top) / r.height) * s.h);
+    const r = canvas.getBoundingClientRect(), sheet = view().sheet;
+    const x = ((e.clientX - r.left) / r.width) * sheet.w, y = ((e.clientY - r.top) / r.height) * sheet.h;
+    if (!touch) {
+      // With the eye: the braille under the pointer and its field light up together.
+      const on = printed ? undefined : ours.sheet.placed.find((p) => x > p.box.x0 - 1.5 && x < p.box.x1 + 1.5 && y > p.box.y0 - 1.5 && y < p.box.y1 + 1.5);
+      light(on?.id ?? '');
+      if (on && e.type === 'pointerdown') app.querySelector(`[data-of="${on.id}"]`)?.scrollIntoView({ block: 'nearest' });
+      move(x, y);
+      return;
+    }
+    // A fingertip hides what is under it, so the spot it feels with is held above it. The finger may slide on below the sheet.
+    if (e.pointerType === 'touch') { contact = [x, y]; move(x, y - (LIFT / r.height) * sheet.h); }
+    else { contact = null; move(x, y); }
   };
+  canvas.onpointerup = canvas.onpointercancel = () => { contact = null; };
   let next = -1;
   canvas.onkeydown = (e) => {
     const step = e.shiftKey ? 1 : 4;
@@ -422,6 +580,7 @@ function render() {
   pressed();
 }
 
+let watcher: IntersectionObserver | null = null;
 const book = prepare(asPrinted());
 render();
 requestAnimationFrame(frame);
