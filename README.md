@@ -46,6 +46,7 @@ The core is in `src/core/`, with no page in it. Why it is this way, and the rule
 | Twelve diagrams in both languages, measured on the finished mesh | closed; at least 3 mm between lines, braille and words | `tests/diagrams.test.ts` |
 | 300 awkward triangles with short and long names | every name on the sheet or in the key, 3 mm clear | `tests/triangle.test.ts` |
 | The page: accessibility rules, keys alone, offline, the printed 10 cm line, the sound | [results/page.json](results/page.json) | `tools/check.mjs` |
+| Typing a name on a phone page with the processor slowed six times | 11 ms a letter; the sheet follows 190 ms after a pause | [results/speed.json](results/speed.json) |
 | Print time, sliced but not printed | [results/slice.json](results/slice.json) | `tools/slice.py` |
 
 ## Limits
