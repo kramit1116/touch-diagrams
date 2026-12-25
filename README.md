@@ -6,6 +6,8 @@ book says "see the figure" and has no figure, and for the one teacher who tries 
 Pick "triangle with its height", type शीर्ष, आधार, ऊँचाई, and print. Next day a finger runs along the base, goes round a small
 square, and finds the right angle.
 
+**Open it: https://touch-diagrams.vercel.app** (nothing to install).
+
 The page lets a sighted teacher try that first. On the first visit the sheet is dark: find the right angle, in the book's drawing and then
 in ours.
 

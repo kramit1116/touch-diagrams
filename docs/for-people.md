@@ -5,7 +5,8 @@ several of which were only read through search results (marked * in the table in
 
 ## First: ten minutes with a braille reader
 
-Open the page, section "सबसे पहले: जाँच का पन्ना", make the test sheet (plate or swell paper), and ask: which of the three line heights is clear?
+1. Open https://touch-diagrams.vercel.app on a phone or a computer.
+2. Go to the section "सबसे पहले: जाँच का पन्ना", make the test sheet (plate or swell paper), and ask: which of the three line heights is clear?
 Do the open and filled squares differ? Can the three textures be told apart? Can the three words be read? Every answer changes one file, `src/core/rules.json`.
 
 ## Then
