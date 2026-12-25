@@ -1,6 +1,6 @@
 // The sheet said in words: for a screen reader, for walking it with the keys, and for what was changed.
 import type { LaidOut } from './layout';
-import { RULES, dist, narrowAngles, pieces, pointSegment, tooClose, type Point, type Sheet } from './sheet';
+import { RULES, dist, narrowAngles, pieces, pointSegment, tooClose, type Point, type Sheet, Line } from './sheet';
 
 export type Lang = 'hi' | 'en';
 
@@ -30,7 +30,7 @@ const span = (pts: Point[]) => {
 export function describe(sheet: Sheet, lang: Lang): { id: string; text: string }[] {
   const hi = lang === 'hi', stop = hi ? '।' : '.', unit = hi ? 'सेमी' : 'cm';
   return sheet.lines.filter((l) => !l.id.startsWith('lead-') && !l.partOf).map((l) => {
-    const name = l.name[lang];
+    const name = called(sheet, l, lang);
     const say = (rest: string) => ({ id: l.id, text: `${name}: ${rest}${stop}` });
     if (l.mark) return { id: l.id, text: `${name}, ${place(sheet, l.pts[1] ?? l.pts[0], lang)}${stop}` };
     // The end of a line drawn apart belongs to it; an arrow head does not move its end.
@@ -66,6 +66,18 @@ export function describe(sheet: Sheet, lang: Lang): { id: string; text: string }
   });
 }
 
+/**
+ * A line's name. "Dashed" is said only where dashes were drawn: a short line, or one that runs close beside another,
+ * comes out whole, on the plate or under the cone's thicker bead, and nobody should be sent to look for gaps.
+ */
+export function called(sheet: Sheet, line: Line, lang: Lang): string {
+  // A part drawn apart is spoken of as the line it belongs to.
+  const whole = sheet.lines.find((l) => l.id === line.partOf) ?? line;
+  if (!whole.dashed || drawnDashed(sheet, whole)) return line.name[lang];
+  return line.name[lang].replace(/, (dashed|टूटी रेखा)$/, '').replace('dashed line', 'line').replace('टूटी रेखा', 'रेखा');
+}
+const drawnDashed = (sheet: Sheet, line: Line) => [RULES, RULES.cone].every((rules) => pieces(sheet.lines, rules).filter((p) => p.id === line.id).length > line.pts.length - 1);
+
 /** What is under the finger at this point, or nothing. */
 export function under(sheet: LaidOut, at: Point, lang: Lang): string {
   for (const p of sheet.placed) {
@@ -73,7 +85,7 @@ export function under(sheet: LaidOut, at: Point, lang: Lang): string {
   }
   const names = new Set<string>();
   for (const piece of pieces(sheet.lines)) {
-    if (pointSegment(at, piece.a, piece.b) <= piece.w / 2 + 1.5) names.add(sheet.lines.find((l) => l.id === piece.id)!.name[lang]);
+    if (pointSegment(at, piece.a, piece.b) <= piece.w / 2 + 1.5) names.add(called(sheet, sheet.lines.find((l) => l.id === piece.id)!, lang));
   }
   return [...names].join(', ');
 }
@@ -81,7 +93,7 @@ export function under(sheet: LaidOut, at: Point, lang: Lang): string {
 /** Where the next thing starts, for the N key: the things in order from the top. */
 export function things(sheet: LaidOut, lang: Lang): { at: Point; text: string }[] {
   return [
-    ...sheet.lines.map((l) => ({ at: l.pts[Math.floor((l.pts.length - 1) / 2)], text: l.name[lang] })),
+    ...sheet.lines.map((l) => ({ at: l.pts[Math.floor((l.pts.length - 1) / 2)], text: called(sheet, l, lang) })),
     ...sheet.placed.map((p) => ({ at: [(p.box.x0 + p.box.x1) / 2, (p.box.y0 + p.box.y1) / 2] as Point, text: under(sheet, [(p.box.x0 + p.box.x1) / 2, (p.box.y0 + p.box.y1) / 2], lang) })),
   ].sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
 }
@@ -103,9 +115,14 @@ export function messages(sheet: LaidOut, lang: Lang): Message[] {
   if (sheet.placed.length > RULES.maxLabels) out.push({ decide: true, text: t(`पन्ने पर ${RULES.maxLabels} से ज़्यादा नाम हैं। कम नाम जल्दी पढ़े जाते हैं।`, `There are more than ${RULES.maxLabels} names on the sheet. Fewer are read sooner.`) });
   for (const k of sheet.key.filter((k) => k.onSheet)) out.push({ about: `label:${k.id}`, text: t(`“${k.text}” के लिए जगह कम थी: पन्ने पर “${k.sign}” है, पूरा शब्द कुंजी में।`, `“${k.text}” did not fit: the sheet says “${k.sign}” and the key has the whole word.`) });
   if (sheet.asks?.includes('flat')) out.push({ decide: true, text: t('तीसरा कोना आधार के इतने पास था कि ऊँचाई महसूस नहीं होती। हमने उसे दूर रखा है; कोना बदलकर देखिए।', 'The third corner was too near the base for the height to be felt. We drew it further out; try another corner.') });
-  if (sheet.asks?.includes('outside')) out.push({ text: t('ऊँचाई त्रिभुज के बाहर पड़ती है, इसलिए आधार को टूटी रेखा से आगे बढ़ाया है।', 'The height falls outside the triangle, so the base is carried on with a dashed line.') });
+  if (sheet.asks?.includes('outside')) {
+    const dashed = sheet.lines.some((l) => l.id === 'onward' && l.dashed && drawnDashed(sheet, l));
+    out.push({ text: dashed ? t('ऊँचाई त्रिभुज के बाहर पड़ती है, इसलिए आधार को टूटी रेखा से आगे बढ़ाया है।', 'The height falls outside the triangle, so the base is carried on with a dashed line.')
+      : t('ऊँचाई त्रिभुज के बाहर पड़ती है, इसलिए आधार को आगे बढ़ाया है।', 'The height falls outside the triangle, so the base is carried on.') });
+  }
   for (const [a, b] of (sheet.apart ?? []).slice(0, 3)) out.push({ decide: true, text: t(`${a.hi} और ${b.hi} पहले मिलती थीं, अब नहीं। दूसरी को भी उतना ही खिसकाइए, या पहली को लौटाइए।`, `${a.en} and ${b.en} no longer meet. Move the other one the same way, or move this one back.`) });
-  if (sheet.lines.some((l) => l.dashed)) out.push({ about: `line:${sheet.lines.find((l) => l.dashed)!.id}`, text: t('टूटी रेखा के टुकड़ों के बीच इतनी जगह है कि उँगली उसे पूरी रेखा से अलग पहचाने।', 'The gaps in the dashed line are wide enough for a finger to tell it from a whole one.') });
+  const gapped = sheet.lines.find((l) => l.dashed && drawnDashed(sheet, l));
+  if (gapped) out.push({ about: `line:${gapped.id}`, text: t('टूटी रेखा के टुकड़ों के बीच इतनी जगह है कि उँगली उसे पूरी रेखा से अलग पहचाने।', 'The gaps in the dashed line are wide enough for a finger to tell it from a whole one.') });
   if (sheet.lines.some((l) => l.id === 'right-angle')) out.push({ about: 'line:right-angle', text: t(`समकोण का निशान ${RULES.markSide} मिमी का है, ताकि उँगली का सिरा उसमें जा सके।`, `The right-angle mark is ${RULES.markSide} mm, so that a fingertip fits in.`) });
   out.push({ text: t('हर शब्द के चारों ओर कम से कम 3 मिमी खाली जगह है। ऊपर का बायाँ कोना कटा है, ताकि पता रहे कि ऊपर किधर है।', 'Every word has at least 3 mm of free space. The top left corner is cut off, so hands know which way is up.') });
   return out;
