@@ -10,5 +10,6 @@
   17: strips are numbered in Roman; line numbers keep clear.
 - Recheck round 1 findings 21-25 fixed (2026-12-25): one step of undo taken at the first change (`tools/check.mjs`); the floor of the right-angle
   mark drawn whole; cone numbers clear of each other, parts share their line's number, no stub under 5 mm (`tests/recheck.test.ts`).
-- Next: recheck. The review's Experience list is for polish.
+- Polish (2026-12-25): the whole Experience list, 1-9, and small findings 26-29, each tried in `tools/check.mjs` or looked at in its pictures.
+- Next: final. The new words on the page are Hindi that nobody has checked.
 - Known: nothing printed or touched.

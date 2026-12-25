@@ -22,6 +22,10 @@ Nobody who has done that will hand a child a raised photocopy again. That is why
 
 ![The same, on a phone: only what is under the finger, and a trail that fades in about a second](pictures/phone-finger.jpg)
 
+As built: the first visit begins with the book's drawing in the dark and one thing to find; resting on the right angle of our sheet for 0.8 s says so.
+Under a touching finger the spot is drawn 70 screen pixels above it. "Dashed" is said of a line only where gaps come out both on the plate and under
+the cone's bead. The list of parts, the corners, adding and saving are folded under "Change the diagram", so that making the sheet is near the names.
+
 ## Three ideas that carry everything
 
 **1. You draw the meaning, not the marks.** A sheet is a list of things that mean something: "side", "height, dashed", "right angle here", "label for this side". The tool decides the millimetres. So a teacher cannot make a line too thin, and the same sheet can become plastic, swell paper or glue. The same list, said in words, is the description for a

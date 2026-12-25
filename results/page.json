@@ -37,9 +37,12 @@
  "offline": true,
  "offline_file": 1070184,
  "said_after_adding": "जोड़ दिया। रेखा: ऊपर बाईं ओर से ऊपर बीच में तक, 4 सेमी। ",
+ "found_hi": "यहाँ समकोण है।",
+ "found_en": "Here is the right angle.",
+ "touch_spot_on_base": true,
  "slow_phone": {
-  "msPerLetter": 12,
-  "msForTheSheetAfterAPause": 212
+  "msPerLetter": 11,
+  "msForTheSheetAfterAPause": 235
  },
  "print_cut": [],
  "sound": {

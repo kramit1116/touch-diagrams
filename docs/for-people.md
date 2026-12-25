@@ -16,6 +16,8 @@ Do the open and filled squares differ? Can the three textures be told apart? Can
 - With NVDA or TalkBack: make a diagram from start to file. Where did it get in the way? Is walking the sheet with the arrow keys any use?
 - Is the fingertip view honest enough to persuade a sighted teacher, without claiming to be what a blind person feels?
 - Does the sound help or annoy?
+- On a phone, is the spot above your finger easy to steer, or does it feel wrong? (70 pixels is a guess.)
+- Hand a teacher the phone for the first time and say nothing: do they find the right angle, and does the side-by-side picture persuade them?
 
 ## To check
 
