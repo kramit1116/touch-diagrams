@@ -21,7 +21,7 @@ async function open(width, height, lang) {
   const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
   if (lang) await context.addInitScript((l) => localStorage.setItem('lang', l), lang);
   const page = await context.newPage();
-  page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+  page.on('pageerror', (e) => problems.push(`script error: ${e.message} ${(e.stack ?? '').split('\n').slice(0, 4).join(' | ')}`));
   page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
   page.on('request', (r) => expect(r.url().startsWith(URL) || /^(blob|data):/.test(r.url()), `went elsewhere: ${r.url()}`));
   await page.goto(URL);
@@ -65,6 +65,10 @@ try {
       await page.keyboard.press('Control+A');
       await page.keyboard.insertText(word);
     }
+    await page.waitForTimeout(700);
+    const said = await page.locator('#status-line').textContent();
+    out.said_after_typing = said;
+    expect(said.includes('लंब') || said.includes('ऊँचाई'), `nothing said after typing: ${said}`);
     const list = await page.locator('#list li').allTextContents();
     out.description = list;
     expect(list.length === 4 && list[0].includes('आधार') && list[0].includes('11 सेमी'), `the list: ${list}`);
@@ -145,6 +149,90 @@ try {
     out.offline_file = readFileSync(await download.path()).length;
     expect(out.offline && out.offline_file > 1000, 'does not work offline');
     await context.close();
+  }
+
+  // What was changed is still there after looking elsewhere, can be undone, and is said.
+  {
+    const { context, page } = await open(1100, 800, 'hi');
+    await page.fill('#label-base', 'भुजा');
+    await page.selectOption('#choose', 'circle');
+    await page.selectOption('#choose', 'triangle');
+    expect(await page.inputValue('#label-base') === 'भुजा', 'the name was lost by looking at another diagram');
+    await page.click('#undo-all');
+    expect(await page.inputValue('#label-base') === 'आधार', 'start again does not');
+    await page.click('#undo');
+    expect(await page.inputValue('#label-base') === 'भुजा', 'undo does not bring it back');
+    await page.locator('#add').click();
+    await page.waitForTimeout(100);
+    out.said_after_adding = await page.locator('#status-line').textContent();
+    expect(out.said_after_adding.length > 5, 'nothing said after adding');
+    // A sign on the sheet brings a second plate with its word.
+    await page.selectOption('#choose', 'cell');
+    const files = [];
+    page.on('download', (d) => files.push(d.suggestedFilename()));
+    await page.click('#make-stl');
+    await page.waitForFunction(() => /दो फ़ाइलें/.test(document.querySelector('#status-stl').textContent), null, { timeout: 60_000 });
+    await page.waitForTimeout(500);
+    expect(files.includes('cell.stl') && files.includes('cell-key.stl'), `files: ${files}`);
+    for (const what of ['cone', 'swell']) {
+      const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.click(`#make-${what}`)]);
+      await d.saveAs(`out/${d.suggestedFilename()}`);
+    }
+    await context.close();
+  }
+
+  // Each letter typed on a slow phone, the processor slowed six times.
+  {
+    const { context, page } = await open(390, 844, 'hi');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    const times = await page.evaluate(async () => {
+      const input = document.querySelector('#label-base'), letters = [], sheets = [];
+      for (let i = 0; i < 5; i++) {
+        let t = performance.now();
+        input.value += 'क';
+        input.dispatchEvent(new Event('input'));
+        document.body.offsetHeight;
+        letters.push(performance.now() - t);
+        t = performance.now();
+        input.dispatchEvent(new Event('change'));
+        sheets.push(performance.now() - t);
+      }
+      const mid = (v) => Math.round([...v].sort((a, b) => a - b)[2]);
+      return { msPerLetter: mid(letters), msForTheSheetAfterAPause: mid(sheets) };
+    });
+    out.slow_phone = times;
+    writeFileSync('results/speed.json', `${JSON.stringify({ what: 'node tools/check.mjs: a 390 px page, processor slowed 6 times, median of 5', ...times }, null, 1)}\n`);
+    expect(times.msPerLetter < 100, `a letter takes ${times.msPerLetter} ms`);
+    await context.close();
+  }
+
+  // Hindi's upper and lower signs are whole on paper: no ink in the outermost rows or columns of any piece of print.
+  {
+    const { createServer } = await import('vite');
+    const dev = await createServer({ server: { port: 0, hmr: false }, logLevel: 'silent' });
+    await dev.listen();
+    const context = await browser.newContext(), page = await context.newPage();
+    await page.goto(dev.resolvedUrls.local[0]);
+    out.print_cut = await page.evaluate(async () => {
+      await document.fonts.load('20px "Anek Devanagari"', 'क a');
+      const { printed } = await import('/src/ui/print.ts');
+      const cut = [];
+      for (const word of ['पट्टियाँ', 'र्ष', 'कुंजी', 'ऊँ', 'कोन और गोंद से', 'पहले रेखा नापिए: ठीक 10 सेमी', 'ऑक्सीजन कृषि', 'आधारसेशीर्षतककीलंबवतऊँचाईकीरेखाकानामजोबहुतलंबाहै']) {
+        for (const size of [3.6, 6.4, 7]) {
+          const p = printed(word, size, 40), at = (x, y) => p.ink[y * p.width + x];
+          let edge = 0;
+          for (let x = 0; x < p.width; x++) edge += at(x, 0) + at(x, p.height - 1);
+          for (let y = 0; y < p.height; y++) edge += at(0, y) + at(p.width - 1, y);
+          if (edge || !p.ink.some(Boolean)) cut.push(`${word} ${size}`);
+          if (p.mm.w > 41) cut.push(`too wide: ${word} ${size} ${p.mm.w}`);
+        }
+      }
+      return cut;
+    });
+    expect(out.print_cut.length === 0, `print cut: ${out.print_cut}`);
+    await context.close();
+    await dev.close();
   }
 
   // Twice the size of letters on a narrow phone.

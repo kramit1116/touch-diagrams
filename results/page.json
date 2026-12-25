@@ -5,6 +5,7 @@
  "axe_tablet_en": 0,
  "axe_desk_hi": 0,
  "axe_desk_en": 0,
+ "said_after_typing": "ऊँचाई का नाम: 3 खाने · पन्ने पर ",
  "description": [
   "आधार: नीचे बाईं ओर से नीचे दाईं ओर तक, 11 सेमी।",
   "दो भुजाएँ: नीचे दाईं ओर से ऊपर बीच में होकर नीचे बाईं ओर तक, 16.8 सेमी।",
@@ -12,12 +13,12 @@
   "समकोण का निशान, नीचे बीच में।"
  ],
  "files": {
-  "triangle-cone.pdf": 30753,
-  "triangle-swell.pdf": 17828,
+  "triangle-cone.pdf": 31759,
+  "triangle-swell.pdf": 18300,
   "triangle.stl": 396384,
-  "triangle.3mf": 610376,
-  "triangle-on-paper.stl": 387884,
-  "triangle.brf": 502
+  "triangle.3mf": 611103,
+  "triangle-on-paper.stl": 388384,
+  "triangle.brf": 500
  },
  "stl_triangles": 7926,
  "ruler_mm": 100.4,
@@ -31,10 +32,16 @@
   "आधार, ऊँचाई का निचला सिरा",
   "ब्रेल में लिखा है: भुजा"
  ],
- "narrow_message": "आधार और दो भुजाएँ 9° पर मिलती हैं। उँगली को यह एक मोटी रेखा लगेगी। एक कोना खिसकाइए। वहाँ ले चलिए",
+ "narrow_message": "आधार और दो भुजाएँ 10° पर मिलती हैं। उँगली को यह एक मोटी रेखा लगेगी। एक कोना खिसकाइए। वहाँ ले चलिए",
  "diagrams": 12,
  "offline": true,
- "offline_file": 1098984,
+ "offline_file": 1070184,
+ "said_after_adding": "जोड़ दिया। रेखा: ऊपर बाईं ओर से ऊपर बीच में तक, 4 सेमी। ",
+ "slow_phone": {
+  "msPerLetter": 11,
+  "msForTheSheetAfterAPause": 190
+ },
+ "print_cut": [],
  "sound": {
   "bare": {
    "rms": 0.0010763409937450384,

@@ -38,3 +38,5 @@ h3{font-size:1.2rem;margin:16px 0 6px}
 .pairs{display:grid;grid-template-columns:minmax(0,1fr) 7rem;gap:8px;align-items:center;margin:8px 0}
 .check{flex-wrap:wrap;max-width:100%}
 input[type=file]{min-width:0;width:100%}
+.quiet-line { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+.quiet-line { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }

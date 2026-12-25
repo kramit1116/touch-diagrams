@@ -1,0 +1,5 @@
+{
+ "what": "node tools/check.mjs: a 390 px page, processor slowed 6 times, median of 5",
+ "msPerLetter": 11,
+ "msForTheSheetAfterAPause": 190
+}
