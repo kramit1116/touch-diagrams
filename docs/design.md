@@ -145,7 +145,7 @@ The second material is the **mehndi cone**: nearly everybody in India has seen a
 First set, twelve, each made as a sheet and not as a picture: triangle with height · right triangle with squares on its sides · circle with radius, chord and tangent · angles at two parallel lines · axes with a straight line · axes with a curve · bar chart · simple circuit (cell, bulb, switch) · plant cell · the eye with light rays · water cycle · an invented island (coast, river, hill, town).
 
 - Big ones (cell, eye, water cycle) are cut into **an overview and one detail**, never one full sheet. Not more than seven labels on a sheet.
-- **The map of India is not in the first set.** Its outline is a legal matter in India and must come from the Survey of India, which offers [outline maps for students](https://surveyofindia.gov.in/pages/publications); open world data draws the borders differently. The owner can download one and trace it with our own tool. The island teaches how to read a map until then.
+- **The map of India is not in the first set.** Its outline is a legal matter in India and must come from the Survey of India, which offers [outline maps for students](https://surveyofindia.gov.in/pages/publications); open world data draws the borders differently. One of them can be traced with our own tool. The island teaches how to read a map until then.
 
 ## Choices not taken
 
