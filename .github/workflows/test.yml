@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    branches: [main, claude/ci]
+    branches: [main]
 permissions:
   contents: read
 jobs:
